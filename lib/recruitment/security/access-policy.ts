@@ -29,6 +29,10 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         'recruitment_app.api.candidate_message_api.',
         'recruitment_app.api.candidate_interview_api.',
         'recruitment_app.api.billing_admin_api.',
+        // Inventory (colossal_stock) — list/create items, warehouses,
+        // item groups. Each is a dedicated whitelisted method; no generic
+        // doctype writer is exposed here.
+        'colossal_stock.api.items.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

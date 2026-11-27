@@ -404,7 +404,7 @@ export const NAV: NavItem[] = [
   // further up with its own 11-section child list, so it doesn't
   // appear here.)
   { label: "Sales", href: "/sales", icon: TrendingUp, requires: "HR_ADMIN" },
-  { label: "Stock", href: "/stock", icon: Package, requires: "HR_ADMIN", soon: true },
+  { label: "Stock", href: "/stock", icon: Package, requires: "HR_ADMIN" },
   { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },
 ];

@@ -33,6 +33,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // item groups. Each is a dedicated whitelisted method; no generic
         // doctype writer is exposed here.
         'colossal_stock.api.items.',
+        // Inventory movements + balances (Layer 2): receive/issue/transfer,
+        // on-hand, warehouses. Dedicated whitelisted methods only.
+        'colossal_stock.api.stock.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

@@ -14,7 +14,9 @@ import {
   Pencil,
   Power,
   PowerOff,
+  Tags,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,7 +49,14 @@ type LowStockRow = {
   shortfall: number;
 };
 
-type Panel = "none" | "add" | "move" | "count" | "warehouses";
+type ItemGroup = {
+  name: string;
+  item_group_name: string;
+  is_group: 0 | 1;
+  parent_item_group: string | null;
+};
+
+type Panel = "none" | "add" | "move" | "count" | "warehouses" | "groups";
 
 /**
  * Inventory — items with live on-hand (Layer 2 stock ledger). Receive,
@@ -62,6 +71,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState("");
   const [panel, setPanel] = useState<Panel>("none");
   const [lowStock, setLowStock] = useState<LowStockRow[]>([]);
+  const [itemGroups, setItemGroups] = useState<ItemGroup[]>([]);
 
   const load = useCallback(async (q: string) => {
     setLoading(true);
@@ -92,6 +102,18 @@ export default function InventoryPage() {
     }
   }, []);
 
+  const loadItemGroups = useCallback(async () => {
+    try {
+      const res = await apiClient.apiCall<ItemGroup[]>(
+        "colossal_stock.api.items.item_groups",
+        {},
+      );
+      setItemGroups(res || []);
+    } catch {
+      setItemGroups([]);
+    }
+  }, []);
+
   const loadLowStock = useCallback(async () => {
     try {
       const res = await apiClient.apiCall<{ rows: LowStockRow[] }>(
@@ -115,8 +137,9 @@ export default function InventoryPage() {
   useEffect(() => {
     void load("");
     void loadWarehouses();
+    void loadItemGroups();
     void loadLowStock();
-  }, [load, loadWarehouses, loadLowStock]);
+  }, [load, loadWarehouses, loadItemGroups, loadLowStock]);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -139,6 +162,13 @@ export default function InventoryPage() {
           >
             <WarehouseIcon className="mr-1.5 h-4 w-4" />
             Warehouses
+          </Button>
+          <Button
+            variant={panel === "groups" ? "secondary" : "outline"}
+            onClick={() => setPanel((p) => (p === "groups" ? "none" : "groups"))}
+          >
+            <Tags className="mr-1.5 h-4 w-4" />
+            Groups
           </Button>
           <Button
             variant={panel === "count" ? "secondary" : "outline"}
@@ -165,10 +195,17 @@ export default function InventoryPage() {
         <LowStockBanner rows={lowStock} onCount={() => setPanel("count")} />
       )}
 
-      {panel === "warehouses" && <WarehousesPanel onChanged={loadWarehouses} />}
+      {panel === "warehouses" && (
+        <MasterManager config={WAREHOUSE_MASTER} onChanged={loadWarehouses} />
+      )}
+
+      {panel === "groups" && (
+        <MasterManager config={ITEM_GROUP_MASTER} onChanged={loadItemGroups} />
+      )}
 
       {panel === "add" && (
         <AddItemForm
+          itemGroups={itemGroups}
           onCreated={() => {
             setPanel("none");
             refresh(search);
@@ -741,15 +778,76 @@ function CountStockForm({
   );
 }
 
-type ManagedWarehouse = {
+/**
+ * A master list you can add to, rename and switch on/off — used for both
+ * warehouses and item groups. Endpoints and labels come from a config so
+ * the two share one battle-tested panel.
+ */
+type MasterRow = {
   name: string;
-  warehouse_name: string;
-  company?: string;
   disabled: 0 | 1;
+  label: string;
+  subtitle?: string | null;
 };
 
-function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
-  const [rows, setRows] = useState<ManagedWarehouse[]>([]);
+type MasterConfig = {
+  noun: string; // "warehouse" | "group"
+  plural: string; // "Warehouses & stores" | "Item groups"
+  icon: LucideIcon;
+  placeholder: string;
+  createParam: string; // backend param for the name, e.g. "warehouse_name"
+  listEndpoint: string;
+  createEndpoint: string;
+  renameEndpoint: string;
+  disableEndpoint: string;
+  // Map a raw backend row to the normalised shape above.
+  toRow: (raw: Record<string, unknown>) => MasterRow;
+};
+
+const WAREHOUSE_MASTER: MasterConfig = {
+  noun: "warehouse",
+  plural: "Warehouses & stores",
+  icon: WarehouseIcon,
+  placeholder: "e.g. Harare Main Store",
+  createParam: "warehouse_name",
+  listEndpoint: "colossal_stock.api.stock.list_warehouses",
+  createEndpoint: "colossal_stock.api.stock.create_warehouse",
+  renameEndpoint: "colossal_stock.api.stock.rename_warehouse",
+  disableEndpoint: "colossal_stock.api.stock.set_warehouse_disabled",
+  toRow: (r) => ({
+    name: String(r.name),
+    disabled: r.disabled ? 1 : 0,
+    label: String(r.warehouse_name ?? r.name),
+    subtitle: (r.company as string) || null,
+  }),
+};
+
+const ITEM_GROUP_MASTER: MasterConfig = {
+  noun: "group",
+  plural: "Item groups",
+  icon: Tags,
+  placeholder: "e.g. Beverages",
+  createParam: "item_group_name",
+  listEndpoint: "colossal_stock.api.items.list_item_groups",
+  createEndpoint: "colossal_stock.api.items.create_item_group",
+  renameEndpoint: "colossal_stock.api.items.rename_item_group",
+  disableEndpoint: "colossal_stock.api.items.set_item_group_disabled",
+  toRow: (r) => ({
+    name: String(r.name),
+    disabled: r.disabled ? 1 : 0,
+    label: String(r.item_group_name ?? r.name),
+    subtitle: r.is_group ? "Parent group" : (r.parent_item_group as string) || null,
+  }),
+};
+
+function MasterManager({
+  config,
+  onChanged,
+}: {
+  config: MasterConfig;
+  onChanged: () => void;
+}) {
+  const [rows, setRows] = useState<MasterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -759,23 +857,23 @@ function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient.apiCall<{ rows: ManagedWarehouse[] }>(
-        "colossal_stock.api.stock.list_warehouses",
+      const res = await apiClient.apiCall<{ rows: Record<string, unknown>[] }>(
+        config.listEndpoint,
         {},
       );
-      setRows(res.rows || []);
+      setRows((res.rows || []).map(config.toRow));
     } catch {
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [config]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Reload both this panel's full list and the parent's picker list.
+  // Refresh this panel's full list and the parent's active-only picker.
   const refreshAll = useCallback(() => {
     void load();
     onChanged();
@@ -783,32 +881,31 @@ function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    const wh = name.trim();
-    if (!wh || saving) return;
+    const v = name.trim();
+    if (!v || saving) return;
     setSaving(true);
     setError(null);
     setOk(null);
     try {
-      await apiClient.apiCall("colossal_stock.api.stock.create_warehouse", {
-        warehouse_name: wh,
-      });
-      setOk(`Added “${wh}”.`);
+      await apiClient.apiCall(config.createEndpoint, { [config.createParam]: v });
+      setOk(`Added “${v}”.`);
       setName("");
       refreshAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't add the warehouse.");
+      setError(err instanceof Error ? err.message : `Couldn't add the ${config.noun}.`);
     } finally {
       setSaving(false);
     }
   };
 
-  const active = rows.filter((w) => !w.disabled).length;
+  const active = rows.filter((r) => !r.disabled).length;
+  const Icon = config.icon;
 
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center gap-2">
-        <WarehouseIcon className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold text-foreground">Warehouses &amp; stores</h2>
+        <Icon className="h-4 w-4 text-muted-foreground" />
+        <h2 className="text-sm font-semibold text-foreground">{config.plural}</h2>
         <span className="text-xs text-muted-foreground">
           · {active} active{rows.length !== active ? `, ${rows.length - active} off` : ""}
         </span>
@@ -821,13 +918,14 @@ function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
           </div>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No warehouses yet. Add your first store or stockroom below.
+            Nothing here yet. Add your first {config.noun} below.
           </p>
         ) : (
-          rows.map((w) => (
-            <WarehouseRow
-              key={w.name}
-              wh={w}
+          rows.map((r) => (
+            <MasterRowCard
+              key={r.name}
+              row={r}
+              config={config}
               onChanged={refreshAll}
               onNotify={(msg, bad) => {
                 if (bad) setError(msg);
@@ -843,17 +941,17 @@ function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
 
       <form onSubmit={create} className="flex flex-wrap items-end gap-3 border-t pt-3">
         <div className="min-w-56 flex-1">
-          <Field label="New warehouse name *">
+          <Field label={`New ${config.noun} name *`}>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Harare Main Store"
+              placeholder={config.placeholder}
             />
           </Field>
         </div>
         <Button type="submit" disabled={!name.trim() || saving}>
           {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
-          Add warehouse
+          Add {config.noun}
         </Button>
       </form>
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
@@ -862,33 +960,33 @@ function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-function WarehouseRow({
-  wh,
+function MasterRowCard({
+  row,
+  config,
   onChanged,
   onNotify,
 }: {
-  wh: ManagedWarehouse;
+  row: MasterRow;
+  config: MasterConfig;
   onChanged: () => void;
   onNotify: (msg: string, bad?: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(wh.warehouse_name);
+  const [draft, setDraft] = useState(row.label);
   const [busy, setBusy] = useState(false);
-  const off = wh.disabled === 1;
+  const off = row.disabled === 1;
+  const Icon = config.icon;
 
   const rename = async () => {
     const next = draft.trim();
-    if (!next || next === wh.warehouse_name) {
+    if (!next || next === row.label) {
       setEditing(false);
-      setDraft(wh.warehouse_name);
+      setDraft(row.label);
       return;
     }
     setBusy(true);
     try {
-      await apiClient.apiCall("colossal_stock.api.stock.rename_warehouse", {
-        name: wh.name,
-        new_name: next,
-      });
+      await apiClient.apiCall(config.renameEndpoint, { name: row.name, new_name: next });
       onNotify(`Renamed to “${next}”.`);
       setEditing(false);
       onChanged();
@@ -902,11 +1000,8 @@ function WarehouseRow({
   const toggle = async () => {
     setBusy(true);
     try {
-      await apiClient.apiCall("colossal_stock.api.stock.set_warehouse_disabled", {
-        name: wh.name,
-        disabled: off ? 0 : 1,
-      });
-      onNotify(off ? `“${wh.warehouse_name}” is active again.` : `“${wh.warehouse_name}” switched off.`);
+      await apiClient.apiCall(config.disableEndpoint, { name: row.name, disabled: off ? 0 : 1 });
+      onNotify(off ? `“${row.label}” is active again.` : `“${row.label}” switched off.`);
       onChanged();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Couldn't update.", true);
@@ -926,7 +1021,7 @@ function WarehouseRow({
           off ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary"
         }`}
       >
-        <WarehouseIcon className="h-3.5 w-3.5" />
+        <Icon className="h-3.5 w-3.5" />
       </span>
 
       {editing ? (
@@ -942,7 +1037,7 @@ function WarehouseRow({
             }
             if (e.key === "Escape") {
               setEditing(false);
-              setDraft(wh.warehouse_name);
+              setDraft(row.label);
             }
           }}
           className="h-8 flex-1"
@@ -950,10 +1045,10 @@ function WarehouseRow({
       ) : (
         <div className="min-w-0 flex-1">
           <p className={`truncate text-sm font-medium ${off ? "text-muted-foreground line-through" : "text-foreground"}`}>
-            {wh.warehouse_name}
+            {row.label}
             {off && <span className="ml-1.5 align-middle text-[10px] font-normal uppercase tracking-wide no-underline">off</span>}
           </p>
-          {wh.company && <p className="truncate text-xs text-muted-foreground">{wh.company}</p>}
+          {row.subtitle && <p className="truncate text-xs text-muted-foreground">{row.subtitle}</p>}
         </div>
       )}
 
@@ -970,7 +1065,7 @@ function WarehouseRow({
               disabled={busy}
               onClick={() => {
                 setEditing(false);
-                setDraft(wh.warehouse_name);
+                setDraft(row.label);
               }}
             >
               Cancel
@@ -1011,15 +1106,25 @@ function WarehouseRow({
   );
 }
 
-function AddItemForm({ onCreated }: { onCreated: () => void }) {
+function AddItemForm({
+  onCreated,
+  itemGroups,
+}: {
+  onCreated: () => void;
+  itemGroups: ItemGroup[];
+}) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [group, setGroup] = useState("");
   const [rate, setRate] = useState("");
   const [barcode, setBarcode] = useState("");
   const [batchTracked, setBatchTracked] = useState(false);
   const [serialTracked, setSerialTracked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Items attach to leaf (non-group) categories only.
+  const leafGroups = itemGroups.filter((g) => g.is_group === 0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1030,6 +1135,7 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
       await apiClient.apiCall("colossal_stock.api.items.create_item", {
         item_code: code.trim(),
         item_name: name.trim() || undefined,
+        item_group: group || undefined,
         standard_rate: rate ? Number(rate) : 0,
         barcode: barcode.trim() || undefined,
         has_batch_no: batchTracked ? 1 : 0,
@@ -1045,12 +1151,22 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
 
   return (
     <form onSubmit={submit} className="rounded-xl border bg-card p-4">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Field label="Item code *">
           <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. SKU-001" />
         </Field>
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name" />
+        </Field>
+        <Field label="Group">
+          <Select value={group} onChange={setGroup}>
+            <option value="">Default</option>
+            {leafGroups.map((g) => (
+              <option key={g.name} value={g.name}>
+                {g.item_group_name}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Selling rate">
           <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder="0.00" />

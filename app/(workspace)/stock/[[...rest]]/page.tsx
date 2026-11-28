@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Package, Plus, Search, Loader2, X, ArrowLeftRight } from "lucide-react";
+import {
+  Package,
+  Plus,
+  Search,
+  Loader2,
+  X,
+  ArrowLeftRight,
+  ClipboardCheck,
+  TriangleAlert,
+} from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +32,17 @@ type Warehouse = { name: string; warehouse_name: string };
 
 type Purpose = "Receipt" | "Issue" | "Transfer";
 
+type LowStockRow = {
+  item_code: string;
+  item_name: string;
+  stock_uom: string;
+  on_hand: number;
+  reorder_level: number;
+  shortfall: number;
+};
+
+type Panel = "none" | "add" | "move" | "count";
+
 /**
  * Inventory — items with live on-hand (Layer 2 stock ledger). Receive,
  * issue and transfer stock; the ledger keeps running quantity and
@@ -34,7 +54,8 @@ export default function InventoryPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [panel, setPanel] = useState<"none" | "add" | "move">("none");
+  const [panel, setPanel] = useState<Panel>("none");
+  const [lowStock, setLowStock] = useState<LowStockRow[]>([]);
 
   const load = useCallback(async (q: string) => {
     setLoading(true);
@@ -65,10 +86,31 @@ export default function InventoryPage() {
     }
   }, []);
 
+  const loadLowStock = useCallback(async () => {
+    try {
+      const res = await apiClient.apiCall<{ rows: LowStockRow[] }>(
+        "colossal_stock.api.stock.low_stock",
+        {},
+      );
+      setLowStock(res.rows || []);
+    } catch {
+      setLowStock([]);
+    }
+  }, []);
+
+  const refresh = useCallback(
+    (q: string) => {
+      void load(q);
+      void loadLowStock();
+    },
+    [load, loadLowStock],
+  );
+
   useEffect(() => {
     void load("");
     void loadWarehouses();
-  }, [load, loadWarehouses]);
+    void loadLowStock();
+  }, [load, loadWarehouses, loadLowStock]);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -84,7 +126,14 @@ export default function InventoryPage() {
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={panel === "count" ? "secondary" : "outline"}
+            onClick={() => setPanel((p) => (p === "count" ? "none" : "count"))}
+          >
+            <ClipboardCheck className="mr-1.5 h-4 w-4" />
+            Count stock
+          </Button>
           <Button
             variant={panel === "move" ? "secondary" : "outline"}
             onClick={() => setPanel((p) => (p === "move" ? "none" : "move"))}
@@ -99,11 +148,15 @@ export default function InventoryPage() {
         </div>
       </div>
 
+      {lowStock.length > 0 && panel !== "count" && (
+        <LowStockBanner rows={lowStock} onCount={() => setPanel("count")} />
+      )}
+
       {panel === "add" && (
         <AddItemForm
           onCreated={() => {
             setPanel("none");
-            void load(search);
+            refresh(search);
           }}
         />
       )}
@@ -114,7 +167,18 @@ export default function InventoryPage() {
           warehouses={warehouses}
           onDone={() => {
             setPanel("none");
-            void load(search);
+            refresh(search);
+          }}
+          onNeedWarehouse={loadWarehouses}
+        />
+      )}
+
+      {panel === "count" && (
+        <CountStockForm
+          warehouses={warehouses}
+          onDone={() => {
+            setPanel("none");
+            refresh(search);
           }}
           onNeedWarehouse={loadWarehouses}
         />
@@ -359,6 +423,259 @@ function Select({
     >
       {children}
     </select>
+  );
+}
+
+function LowStockBanner({
+  rows,
+  onCount,
+}: {
+  rows: LowStockRow[];
+  onCount: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <TriangleAlert className="h-4 w-4" />
+          {rows.length} item{rows.length === 1 ? "" : "s"} at or below reorder level
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)}>
+            {open ? "Hide" : "Show"}
+          </Button>
+          <Button size="sm" variant="outline" onClick={onCount}>
+            Count stock
+          </Button>
+        </div>
+      </div>
+      {open && (
+        <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((r) => (
+            <li key={r.item_code} className="flex justify-between gap-2 rounded-md bg-white/50 px-2 py-1 dark:bg-black/20">
+              <span className="truncate">{r.item_code}</span>
+              <span className="tabular-nums">
+                {r.on_hand.toLocaleString(undefined, { maximumFractionDigits: 3 })} / {r.reorder_level}
+                <span className="ml-1 opacity-70">{r.stock_uom}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type CountRow = {
+  item: string;
+  item_code: string;
+  item_name: string;
+  stock_uom: string;
+  current_qty: number;
+  counted: string;
+};
+
+function CountStockForm({
+  warehouses,
+  onDone,
+  onNeedWarehouse,
+}: {
+  warehouses: Warehouse[];
+  onDone: () => void;
+  onNeedWarehouse: () => void;
+}) {
+  const [warehouse, setWarehouse] = useState("");
+  const [rows, setRows] = useState<CountRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (warehouses.length === 0) onNeedWarehouse();
+  }, [warehouses.length, onNeedWarehouse]);
+
+  const loadSheet = useCallback(async (wh: string, q: string) => {
+    if (!wh) {
+      setRows([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiClient.apiCall<{
+        items: Array<{ name: string; item_code: string; item_name: string; stock_uom: string; current_qty: number }>;
+      }>("colossal_stock.api.stock.count_sheet", { warehouse: wh, search: q || undefined });
+      setRows(
+        (res.items || []).map((i) => ({
+          item: i.name,
+          item_code: i.item_code,
+          item_name: i.item_name,
+          stock_uom: i.stock_uom,
+          current_qty: i.current_qty,
+          counted: String(i.current_qty ?? 0),
+        })),
+      );
+    } catch {
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const onPickWarehouse = (wh: string) => {
+    setWarehouse(wh);
+    setOk(null);
+    setError(null);
+    void loadSheet(wh, search);
+  };
+
+  const setCounted = (idx: number, v: string) =>
+    setRows((rs) => rs.map((r, i) => (i === idx ? { ...r, counted: v } : r)));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setOk(null);
+    if (!warehouse) return setError("Pick a warehouse to count.");
+    const changed = rows.filter((r) => Number(r.counted) !== Number(r.current_qty));
+    if (changed.length === 0) return setError("Nothing changed — counts match the system.");
+    setSaving(true);
+    try {
+      const res = await apiClient.apiCall<{ name: string; adjusted_lines: number }>(
+        "colossal_stock.api.stock.submit_stock_count",
+        {
+          warehouse,
+          items: JSON.stringify(
+            changed.map((r) => ({ item: r.item, counted_qty: Number(r.counted) })),
+          ),
+        },
+      );
+      setOk(`Posted ${res.name} — ${res.adjusted_lines} line(s) adjusted.`);
+      setTimeout(onDone, 700);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't post the count.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const changedCount = rows.filter((r) => Number(r.counted) !== Number(r.current_qty)).length;
+
+  return (
+    <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-48">
+          <Field label="Warehouse *">
+            <Select value={warehouse} onChange={onPickWarehouse}>
+              <option value="">Select warehouse…</option>
+              {warehouses.map((w) => (
+                <option key={w.name} value={w.name}>
+                  {w.warehouse_name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        {warehouse && (
+          <div className="relative min-w-48 flex-1">
+            <Field label="Filter items">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void loadSheet(warehouse, search);
+                    }
+                  }}
+                  placeholder="Code or name, then Enter"
+                  className="pl-9"
+                />
+              </div>
+            </Field>
+          </div>
+        )}
+      </div>
+
+      {warehouse && (
+        <div className="mt-3 overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-3 py-2">Item</th>
+                <th className="px-3 py-2 text-right">System</th>
+                <th className="px-3 py-2 text-right">Counted</th>
+                <th className="px-3 py-2 text-right">Diff</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
+                    <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
+                    No items to count.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r, idx) => {
+                  const diff = Number(r.counted || 0) - Number(r.current_qty || 0);
+                  return (
+                    <tr key={r.item} className="border-b last:border-0">
+                      <td className="px-3 py-1.5">
+                        <span className="font-medium text-foreground">{r.item_code}</span>
+                        <span className="ml-2 text-muted-foreground">{r.item_name}</span>
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
+                        {Number(r.current_qty).toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <Input
+                          value={r.counted}
+                          onChange={(e) => setCounted(idx, e.target.value)}
+                          inputMode="decimal"
+                          className="ml-auto h-8 w-24 text-right"
+                        />
+                      </td>
+                      <td
+                        className={`px-3 py-1.5 text-right tabular-nums ${
+                          diff === 0 ? "text-muted-foreground" : diff > 0 ? "text-emerald-600" : "text-destructive"
+                        }`}
+                      >
+                        {diff > 0 ? "+" : ""}
+                        {diff.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+      {ok && <p className="mt-2 text-xs text-emerald-600">{ok}</p>}
+      {warehouse && (
+        <div className="mt-3 flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
+            {changedCount} line{changedCount === 1 ? "" : "s"} changed
+          </span>
+          <Button type="submit" disabled={saving || changedCount === 0}>
+            {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+            Post count
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }
 

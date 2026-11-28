@@ -36,6 +36,10 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Inventory movements + balances (Layer 2): receive/issue/transfer,
         // on-hand, warehouses. Dedicated whitelisted methods only.
         'colossal_stock.api.stock.',
+        // Point of Sale (Layer 4): till boot, items, checkout, receipts,
+        // plus fiscalisation retry. Dedicated whitelisted methods only.
+        'colossal_stock.api.pos.',
+        'colossal_stock.point_of_sale.fiscal.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

@@ -11,6 +11,9 @@ import {
   ClipboardCheck,
   TriangleAlert,
   Warehouse as WarehouseIcon,
+  Pencil,
+  Power,
+  PowerOff,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -162,9 +165,7 @@ export default function InventoryPage() {
         <LowStockBanner rows={lowStock} onCount={() => setPanel("count")} />
       )}
 
-      {panel === "warehouses" && (
-        <WarehousesPanel warehouses={warehouses} onChanged={loadWarehouses} />
-      )}
+      {panel === "warehouses" && <WarehousesPanel onChanged={loadWarehouses} />}
 
       {panel === "add" && (
         <AddItemForm
@@ -740,19 +741,47 @@ function CountStockForm({
   );
 }
 
-function WarehousesPanel({
-  warehouses,
-  onChanged,
-}: {
-  warehouses: Warehouse[];
-  onChanged: () => void;
-}) {
+type ManagedWarehouse = {
+  name: string;
+  warehouse_name: string;
+  company?: string;
+  disabled: 0 | 1;
+};
+
+function WarehousesPanel({ onChanged }: { onChanged: () => void }) {
+  const [rows, setRows] = useState<ManagedWarehouse[]>([]);
+  const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiClient.apiCall<{ rows: ManagedWarehouse[] }>(
+        "colossal_stock.api.stock.list_warehouses",
+        {},
+      );
+      setRows(res.rows || []);
+    } catch {
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Reload both this panel's full list and the parent's picker list.
+  const refreshAll = useCallback(() => {
+    void load();
+    onChanged();
+  }, [load, onChanged]);
+
+  const create = async (e: React.FormEvent) => {
     e.preventDefault();
     const wh = name.trim();
     if (!wh || saving) return;
@@ -765,7 +794,7 @@ function WarehousesPanel({
       });
       setOk(`Added “${wh}”.`);
       setName("");
-      onChanged();
+      refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't add the warehouse.");
     } finally {
@@ -773,46 +802,46 @@ function WarehousesPanel({
     }
   };
 
+  const active = rows.filter((w) => !w.disabled).length;
+
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="mb-3 flex items-center gap-2">
         <WarehouseIcon className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold text-foreground">
-          Warehouses & stores
-        </h2>
+        <h2 className="text-sm font-semibold text-foreground">Warehouses &amp; stores</h2>
         <span className="text-xs text-muted-foreground">
-          · {warehouses.length} location{warehouses.length === 1 ? "" : "s"}
+          · {active} active{rows.length !== active ? `, ${rows.length - active} off` : ""}
         </span>
       </div>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {warehouses.length === 0 ? (
+        {loading ? (
+          <div className="col-span-full py-6 text-center text-muted-foreground">
+            <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+          </div>
+        ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No warehouses yet. Add your first store or stockroom below.
           </p>
         ) : (
-          warehouses.map((w) => (
-            <div
+          rows.map((w) => (
+            <WarehouseRow
               key={w.name}
-              className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2"
-            >
-              <span className="grid h-7 w-7 place-items-center rounded-md bg-primary/10 text-primary">
-                <WarehouseIcon className="h-3.5 w-3.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-foreground">
-                  {w.warehouse_name}
-                </p>
-                {w.company && (
-                  <p className="truncate text-xs text-muted-foreground">{w.company}</p>
-                )}
-              </div>
-            </div>
+              wh={w}
+              onChanged={refreshAll}
+              onNotify={(msg, bad) => {
+                if (bad) setError(msg);
+                else {
+                  setOk(msg);
+                  setError(null);
+                }
+              }}
+            />
           ))
         )}
       </div>
 
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t pt-3">
+      <form onSubmit={create} className="flex flex-wrap items-end gap-3 border-t pt-3">
         <div className="min-w-56 flex-1">
           <Field label="New warehouse name *">
             <Input
@@ -829,6 +858,155 @@ function WarehousesPanel({
       </form>
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       {ok && <p className="mt-2 text-xs text-emerald-600">{ok}</p>}
+    </div>
+  );
+}
+
+function WarehouseRow({
+  wh,
+  onChanged,
+  onNotify,
+}: {
+  wh: ManagedWarehouse;
+  onChanged: () => void;
+  onNotify: (msg: string, bad?: boolean) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(wh.warehouse_name);
+  const [busy, setBusy] = useState(false);
+  const off = wh.disabled === 1;
+
+  const rename = async () => {
+    const next = draft.trim();
+    if (!next || next === wh.warehouse_name) {
+      setEditing(false);
+      setDraft(wh.warehouse_name);
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiClient.apiCall("colossal_stock.api.stock.rename_warehouse", {
+        name: wh.name,
+        new_name: next,
+      });
+      onNotify(`Renamed to “${next}”.`);
+      setEditing(false);
+      onChanged();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Couldn't rename.", true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await apiClient.apiCall("colossal_stock.api.stock.set_warehouse_disabled", {
+        name: wh.name,
+        disabled: off ? 0 : 1,
+      });
+      onNotify(off ? `“${wh.warehouse_name}” is active again.` : `“${wh.warehouse_name}” switched off.`);
+      onChanged();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Couldn't update.", true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 ${
+        off ? "border-dashed bg-muted/40" : "bg-background"
+      }`}
+    >
+      <span
+        className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${
+          off ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary"
+        }`}
+      >
+        <WarehouseIcon className="h-3.5 w-3.5" />
+      </span>
+
+      {editing ? (
+        <Input
+          autoFocus
+          value={draft}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void rename();
+            }
+            if (e.key === "Escape") {
+              setEditing(false);
+              setDraft(wh.warehouse_name);
+            }
+          }}
+          className="h-8 flex-1"
+        />
+      ) : (
+        <div className="min-w-0 flex-1">
+          <p className={`truncate text-sm font-medium ${off ? "text-muted-foreground line-through" : "text-foreground"}`}>
+            {wh.warehouse_name}
+            {off && <span className="ml-1.5 align-middle text-[10px] font-normal uppercase tracking-wide no-underline">off</span>}
+          </p>
+          {wh.company && <p className="truncate text-xs text-muted-foreground">{wh.company}</p>}
+        </div>
+      )}
+
+      <div className="flex shrink-0 items-center gap-1">
+        {editing ? (
+          <>
+            <Button size="sm" variant="ghost" className="h-7 px-2" disabled={busy} onClick={() => void rename()}>
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-muted-foreground"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setDraft(wh.warehouse_name);
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              disabled={busy}
+              title="Rename"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggle()}
+              disabled={busy}
+              title={off ? "Switch on" : "Switch off"}
+              className={`rounded-md p-1.5 hover:bg-muted disabled:opacity-50 ${
+                off ? "text-emerald-600" : "text-muted-foreground hover:text-destructive"
+              }`}
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : off ? (
+                <Power className="h-3.5 w-3.5" />
+              ) : (
+                <PowerOff className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

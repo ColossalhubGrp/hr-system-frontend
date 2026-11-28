@@ -26,6 +26,8 @@ type Item = {
   disabled: 0 | 1;
   barcode: string | null;
   on_hand: number;
+  has_batch_no: 0 | 1;
+  has_serial_no: 0 | 1;
 };
 
 type Warehouse = { name: string; warehouse_name: string };
@@ -275,12 +277,27 @@ function MoveStockForm({
   const [rate, setRate] = useState("");
   const [source, setSource] = useState("");
   const [target, setTarget] = useState("");
+  const [batch, setBatch] = useState("");
+  const [serials, setSerials] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
   const needsSource = purpose === "Issue" || purpose === "Transfer";
   const needsTarget = purpose === "Receipt" || purpose === "Transfer";
+  const selected = items.find((i) => i.name === item);
+  const isBatch = selected?.has_batch_no === 1;
+  const isSerial = selected?.has_serial_no === 1;
+  const serialCount = serials
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+
+  const pickItem = (v: string) => {
+    setItem(v);
+    setBatch("");
+    setSerials("");
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,11 +310,16 @@ function MoveStockForm({
     if (needsTarget && !target) return setError("Pick a target warehouse.");
     if (purpose === "Transfer" && source === target)
       return setError("Source and target must differ.");
+    if (isBatch && !batch.trim()) return setError("This item is batch-tracked — enter a batch number.");
+    if (isSerial && serialCount !== q)
+      return setError(`Enter exactly ${q} serial number(s); you have ${serialCount}.`);
 
     setSaving(true);
     try {
       const row: Record<string, unknown> = { item, qty: q };
       if (purpose === "Receipt") row.rate = rate ? Number(rate) : 0;
+      if (isBatch) row.batch_no = batch.trim();
+      if (isSerial) row.serial_nos = serials.trim();
       const res = await apiClient.apiCall<{ name: string }>(
         "colossal_stock.api.stock.submit_stock_entry",
         {
@@ -339,11 +361,12 @@ function MoveStockForm({
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Item *">
-          <Select value={item} onChange={setItem}>
+          <Select value={item} onChange={pickItem}>
             <option value="">Select item…</option>
             {items.map((it) => (
               <option key={it.name} value={it.name}>
                 {it.item_code} — {it.item_name}
+                {it.has_batch_no ? " (batch)" : it.has_serial_no ? " (serial)" : ""}
               </option>
             ))}
           </Select>
@@ -367,6 +390,32 @@ function MoveStockForm({
           </Field>
         )}
       </div>
+
+      {isBatch && (
+        <div className="mt-3">
+          <Field label="Batch number *">
+            <Input
+              value={batch}
+              onChange={(e) => setBatch(e.target.value)}
+              placeholder={purpose === "Receipt" ? "New or existing batch, e.g. B-2026-01" : "Batch to draw from"}
+            />
+          </Field>
+        </div>
+      )}
+
+      {isSerial && (
+        <div className="mt-3">
+          <Field label={`Serial numbers * (${serialCount}/${qty || 0})`}>
+            <textarea
+              value={serials}
+              onChange={(e) => setSerials(e.target.value)}
+              rows={3}
+              placeholder="One per line (or comma-separated)"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </Field>
+        </div>
+      )}
 
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       {ok && <p className="mt-2 text-xs text-emerald-600">{ok}</p>}
@@ -684,6 +733,8 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState("");
   const [rate, setRate] = useState("");
   const [barcode, setBarcode] = useState("");
+  const [batchTracked, setBatchTracked] = useState(false);
+  const [serialTracked, setSerialTracked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -698,6 +749,8 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
         item_name: name.trim() || undefined,
         standard_rate: rate ? Number(rate) : 0,
         barcode: barcode.trim() || undefined,
+        has_batch_no: batchTracked ? 1 : 0,
+        has_serial_no: serialTracked ? 1 : 0,
       });
       onCreated();
     } catch (err) {
@@ -723,6 +776,26 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
           <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="optional" />
         </Field>
       </div>
+      <div className="mt-3 flex flex-wrap gap-5">
+        <Toggle
+          checked={batchTracked}
+          onChange={(v) => {
+            setBatchTracked(v);
+            if (v) setSerialTracked(false);
+          }}
+          label="Batch-tracked"
+          hint="Track by batch number + expiry"
+        />
+        <Toggle
+          checked={serialTracked}
+          onChange={(v) => {
+            setSerialTracked(v);
+            if (v) setBatchTracked(false);
+          }}
+          label="Serial-tracked"
+          hint="Track each unit by serial number"
+        />
+      </div>
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       <div className="mt-3 flex justify-end">
         <Button type="submit" disabled={!code.trim() || saving}>
@@ -731,6 +804,31 @@ function AddItemForm({ onCreated }: { onCreated: () => void }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 rounded border-input accent-primary"
+      />
+      <span className="font-medium text-foreground">{label}</span>
+      {hint && <span className="text-xs text-muted-foreground">· {hint}</span>}
+    </label>
   );
 }
 

@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   ClipboardCheck,
   TriangleAlert,
+  Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ type Item = {
   has_serial_no: 0 | 1;
 };
 
-type Warehouse = { name: string; warehouse_name: string };
+type Warehouse = { name: string; warehouse_name: string; company?: string };
 
 type Purpose = "Receipt" | "Issue" | "Transfer";
 
@@ -43,7 +44,7 @@ type LowStockRow = {
   shortfall: number;
 };
 
-type Panel = "none" | "add" | "move" | "count";
+type Panel = "none" | "add" | "move" | "count" | "warehouses";
 
 /**
  * Inventory — items with live on-hand (Layer 2 stock ledger). Receive,
@@ -130,6 +131,13 @@ export default function InventoryPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
+            variant={panel === "warehouses" ? "secondary" : "outline"}
+            onClick={() => setPanel((p) => (p === "warehouses" ? "none" : "warehouses"))}
+          >
+            <WarehouseIcon className="mr-1.5 h-4 w-4" />
+            Warehouses
+          </Button>
+          <Button
             variant={panel === "count" ? "secondary" : "outline"}
             onClick={() => setPanel((p) => (p === "count" ? "none" : "count"))}
           >
@@ -152,6 +160,10 @@ export default function InventoryPage() {
 
       {lowStock.length > 0 && panel !== "count" && (
         <LowStockBanner rows={lowStock} onCount={() => setPanel("count")} />
+      )}
+
+      {panel === "warehouses" && (
+        <WarehousesPanel warehouses={warehouses} onChanged={loadWarehouses} />
       )}
 
       {panel === "add" && (
@@ -725,6 +737,99 @@ function CountStockForm({
         </div>
       )}
     </form>
+  );
+}
+
+function WarehousesPanel({
+  warehouses,
+  onChanged,
+}: {
+  warehouses: Warehouse[];
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const wh = name.trim();
+    if (!wh || saving) return;
+    setSaving(true);
+    setError(null);
+    setOk(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.stock.create_warehouse", {
+        warehouse_name: wh,
+      });
+      setOk(`Added “${wh}”.`);
+      setName("");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't add the warehouse.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <WarehouseIcon className="h-4 w-4 text-muted-foreground" />
+        <h2 className="text-sm font-semibold text-foreground">
+          Warehouses & stores
+        </h2>
+        <span className="text-xs text-muted-foreground">
+          · {warehouses.length} location{warehouses.length === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {warehouses.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No warehouses yet. Add your first store or stockroom below.
+          </p>
+        ) : (
+          warehouses.map((w) => (
+            <div
+              key={w.name}
+              className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2"
+            >
+              <span className="grid h-7 w-7 place-items-center rounded-md bg-primary/10 text-primary">
+                <WarehouseIcon className="h-3.5 w-3.5" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-foreground">
+                  {w.warehouse_name}
+                </p>
+                {w.company && (
+                  <p className="truncate text-xs text-muted-foreground">{w.company}</p>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t pt-3">
+        <div className="min-w-56 flex-1">
+          <Field label="New warehouse name *">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Harare Main Store"
+            />
+          </Field>
+        </div>
+        <Button type="submit" disabled={!name.trim() || saving}>
+          {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
+          Add warehouse
+        </Button>
+      </form>
+      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+      {ok && <p className="mt-2 text-xs text-emerald-600">{ok}</p>}
+    </div>
   );
 }
 

@@ -414,6 +414,7 @@ export const NAV: NavItem[] = [
   { label: "Point of Sale", href: "/pos", icon: Store, requires: "HR_ADMIN" },
   { label: "Pricing", href: "/pricing", icon: Tag, requires: "HR_ADMIN" },
   { label: "Goods In/Out", href: "/stock-trade", icon: Truck, requires: "HR_ADMIN" },
+  { label: "Warehouse Ops", href: "/stock-operations", icon: Boxes, requires: "HR_ADMIN" },
   { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },
 ];

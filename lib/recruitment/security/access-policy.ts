@@ -47,6 +47,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Buying/selling docs (Layer 9): suppliers, material requests,
         // purchase receipts, delivery notes, pick lists, auto-reorder.
         'colossal_stock.api.trade.',
+        // Warehouse operations (Layer 12): repack, landed cost, quality
+        // inspection, putaway rules + suggestions. Dedicated methods only.
+        'colossal_stock.api.operations.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

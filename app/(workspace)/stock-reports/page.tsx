@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet } from "lucide-react";
+import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet, Warehouse as WarehouseIcon, Plus, ChevronRight, ChevronDown } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
-type Tab = "balance" | "valuation" | "ageing" | "movements" | "ledger";
+type Tab = "balance" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof BarChart3 }> = [
   { id: "balance", label: "Stock balance", icon: Layers },
   { id: "valuation", label: "Valuation", icon: Wallet },
+  { id: "warehouses", label: "Warehouses", icon: WarehouseIcon },
   { id: "ageing", label: "Ageing", icon: Clock },
   { id: "movements", label: "Movements", icon: ArrowLeftRight },
   { id: "ledger", label: "Ledger", icon: BookOpen },
@@ -56,6 +58,7 @@ export default function StockReportsPage() {
 
       {tab === "balance" && <BalanceReport />}
       {tab === "valuation" && <ValuationReport />}
+      {tab === "warehouses" && <WarehouseTreeReport />}
       {tab === "ageing" && <AgeingReport />}
       {tab === "movements" && <MovementsReport />}
       {tab === "ledger" && <LedgerReport />}
@@ -368,6 +371,145 @@ function LedgerReport() {
           </table>
         )}
       </Card>
+    </div>
+  );
+}
+
+type WhNode = {
+  name: string;
+  warehouse_name: string;
+  is_group: 0 | 1;
+  disabled: 0 | 1;
+  stock_value: number;
+  children: WhNode[];
+};
+
+function WarehouseTreeReport() {
+  const [tree, setTree] = useState<WhNode[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [name, setName] = useState("");
+  const [isGroup, setIsGroup] = useState(false);
+  const [parent, setParent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiClient.apiCall<{ tree: WhNode[] }>("colossal_stock.api.stock.warehouse_tree", {});
+      setTree(r.tree || []);
+    } catch {
+      setTree([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const groups = useMemo(() => {
+    const out: string[] = [];
+    const walk = (nodes: WhNode[]) => {
+      for (const n of nodes) {
+        if (n.is_group) {
+          out.push(n.name);
+          walk(n.children);
+        }
+      }
+    };
+    walk(tree);
+    return out;
+  }, [tree]);
+
+  const create = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.stock.create_warehouse", {
+        warehouse_name: name.trim(),
+        is_group: isGroup ? 1 : 0,
+        parent_warehouse: parent || undefined,
+      });
+      setName("");
+      setParent("");
+      setIsGroup(false);
+      void load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't create the warehouse.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const Row = ({ node, depth }: { node: WhNode; depth: number }) => {
+    const expanded = open[node.name] ?? true;
+    return (
+      <>
+        <div
+          className="flex items-center gap-2 border-b py-2 pr-3 last:border-0 hover:bg-muted/30"
+          style={{ paddingLeft: `${12 + depth * 20}px` }}
+        >
+          {node.is_group ? (
+            <button type="button" onClick={() => setOpen((o) => ({ ...o, [node.name]: !expanded }))} className="text-muted-foreground">
+              {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+          ) : (
+            <span className="inline-block w-4" />
+          )}
+          <WarehouseIcon className={`h-4 w-4 ${node.is_group ? "text-primary" : "text-muted-foreground"}`} />
+          <span className={`text-sm ${node.is_group ? "font-semibold text-foreground" : "text-foreground"} ${node.disabled ? "opacity-50 line-through" : ""}`}>
+            {node.warehouse_name}
+          </span>
+          {node.is_group ? <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">group</span> : null}
+          <span className="ml-auto tabular-nums text-sm text-muted-foreground">{money(node.stock_value)}</span>
+        </div>
+        {node.is_group && expanded && node.children.map((c) => <Row key={c.name} node={c} depth={depth + 1} />)}
+      </>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-4">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          New warehouse
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" className="w-52" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Inside group
+          <select value={parent} onChange={(e) => setParent(e.target.value)} className="h-9 w-48 rounded-md border border-input bg-background px-2 text-sm">
+            <option value="">Top level</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+          <input type="checkbox" checked={isGroup} onChange={(e) => setIsGroup(e.target.checked)} className="h-4 w-4 rounded border-input accent-primary" />
+          Is a group
+        </label>
+        <Button onClick={create} disabled={!name.trim() || busy}>
+          {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
+          Add
+        </Button>
+        {error && <p className="w-full text-xs text-destructive">{error}</p>}
+      </div>
+      <div className="rounded-xl border">
+        <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2 text-xs uppercase tracking-wide text-muted-foreground">
+          <span>Warehouse hierarchy</span>
+          <span>Stock value (rolled up)</span>
+        </div>
+        {loading ? (
+          <Spin />
+        ) : tree.length === 0 ? (
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">No warehouses.</p>
+        ) : (
+          tree.map((n) => <Row key={n.name} node={n} depth={0} />)
+        )}
+      </div>
     </div>
   );
 }

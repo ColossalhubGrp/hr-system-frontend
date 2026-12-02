@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet, Warehouse as WarehouseIcon, Plus, ChevronRight, ChevronDown } from "lucide-react";
+import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet, Warehouse as WarehouseIcon, Plus, ChevronRight, ChevronDown, LayoutDashboard, CalendarClock, AlertTriangle } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-type Tab = "balance" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger";
+type Tab = "overview" | "balance" | "asat" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof BarChart3 }> = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "balance", label: "Stock balance", icon: Layers },
+  { id: "asat", label: "Balance at a date", icon: CalendarClock },
   { id: "valuation", label: "Valuation", icon: Wallet },
   { id: "warehouses", label: "Warehouses", icon: WarehouseIcon },
   { id: "ageing", label: "Ageing", icon: Clock },
@@ -24,7 +26,7 @@ const num = (n: number | null | undefined) =>
   Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
 
 export default function StockReportsPage() {
-  const [tab, setTab] = useState<Tab>("balance");
+  const [tab, setTab] = useState<Tab>("overview");
   return (
     <div className="flex flex-col gap-6 p-6">
       <div className="flex items-center gap-3">
@@ -56,7 +58,9 @@ export default function StockReportsPage() {
         })}
       </div>
 
+      {tab === "overview" && <OverviewDashboard />}
       {tab === "balance" && <BalanceReport />}
+      {tab === "asat" && <BalanceAsAtReport />}
       {tab === "valuation" && <ValuationReport />}
       {tab === "warehouses" && <WarehouseTreeReport />}
       {tab === "ageing" && <AgeingReport />}
@@ -93,6 +97,192 @@ function Spin() {
   return (
     <div className="grid h-40 place-items-center text-muted-foreground">
       <Loader2 className="h-5 w-5 animate-spin" />
+    </div>
+  );
+}
+
+// ── Overview dashboard ────────────────────────────────────────────────
+type OverviewData = {
+  total_value: number;
+  items_tracked: number;
+  stock_lines: number;
+  warehouses: number;
+  low_count: number;
+  out_count: number;
+  low: Array<{ item: string; item_code: string; item_name: string; uom: string; on_hand: number; reorder_level: number; shortfall: number }>;
+  by_warehouse: Array<{ warehouse: string; warehouse_name: string; stock_value: number; lines: number }>;
+  movements: Array<{ voucher_type: string; voucher_no: string; label: string; posting_date: string; amount: number }>;
+};
+
+function StatTile({ label, value, hint, accent, warn }: { label: string; value: React.ReactNode; hint?: string; accent?: boolean; warn?: boolean }) {
+  return (
+    <div className={`rounded-xl border p-4 ${warn ? "border-amber-300 bg-amber-50/60" : accent ? "border-primary/30 bg-primary/5" : "bg-card"}`}>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums ${warn ? "text-amber-700" : accent ? "text-primary" : "text-foreground"}`}>{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function OverviewDashboard() {
+  const { data, loading } = useReport<OverviewData>("colossal_stock.api.reports.overview", {}, []);
+  if (loading) return <Spin />;
+  if (!data) return <p className="text-sm text-muted-foreground">Couldn&apos;t load the overview.</p>;
+  const maxWh = Math.max(1, ...data.by_warehouse.map((w) => w.stock_value));
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile label="Stock value" value={money(data.total_value)} hint={`${data.items_tracked} item${data.items_tracked === 1 ? "" : "s"} · ${data.stock_lines} line${data.stock_lines === 1 ? "" : "s"}`} accent />
+        <StatTile label="Warehouses holding stock" value={num(data.warehouses)} />
+        <StatTile label="Needs reordering" value={num(data.low_count)} hint="At or below reorder level" warn={data.low_count > 0} />
+        <StatTile label="Out of stock" value={num(data.out_count)} hint="Nothing on hand" warn={data.out_count > 0} />
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        {/* Needs reordering */}
+        <section className="flex flex-col gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><AlertTriangle className="h-4 w-4 text-amber-600" />Needs reordering</h3>
+          {data.low.length === 0 ? (
+            <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Everything is above its reorder level.</p>
+          ) : (
+            <Card>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2.5">Item</th>
+                    <th className="px-4 py-2.5 text-right">On hand</th>
+                    <th className="px-4 py-2.5 text-right">Reorder at</th>
+                    <th className="px-4 py-2.5 text-right">Short by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.low.map((r) => (
+                    <tr key={r.item} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-2.5"><div className="font-medium text-foreground">{r.item_name}</div><div className="text-xs text-muted-foreground">{r.item_code}</div></td>
+                      <td className="px-4 py-2.5 text-right tabular-nums font-medium text-amber-700">{num(r.on_hand)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{num(r.reorder_level)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">{num(r.shortfall)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </section>
+
+        {/* Value by warehouse */}
+        <section className="flex flex-col gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><WarehouseIcon className="h-4 w-4 text-muted-foreground" />Value by warehouse</h3>
+          <Card>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-4 py-2.5">Warehouse</th>
+                  <th className="px-4 py-2.5 text-right">Lines</th>
+                  <th className="px-4 py-2.5 text-right">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.by_warehouse.filter((w) => w.lines > 0).map((w) => (
+                  <tr key={w.warehouse} className="border-b last:border-0 hover:bg-muted/30">
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-foreground">{w.warehouse_name}</div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${(w.stock_value / maxWh) * 100}%` }} />
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{w.lines}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums font-medium">{money(w.stock_value)}</td>
+                  </tr>
+                ))}
+                {data.by_warehouse.filter((w) => w.lines > 0).length === 0 && (
+                  <tr><td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">No stock on hand anywhere yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </Card>
+        </section>
+      </div>
+
+      {/* Latest movements */}
+      <section className="flex flex-col gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><ArrowLeftRight className="h-4 w-4 text-muted-foreground" />Latest movements</h3>
+        <Card>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2.5">Date</th>
+                <th className="px-4 py-2.5">Document</th>
+                <th className="px-4 py-2.5">What happened</th>
+                <th className="px-4 py-2.5 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.movements.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">No movements yet.</td></tr>
+              ) : data.movements.map((m) => (
+                <tr key={m.voucher_no} className="border-b last:border-0 hover:bg-muted/30">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-muted-foreground">{m.posting_date}</td>
+                  <td className="px-4 py-2.5 font-medium text-foreground">{m.voucher_no}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{m.label}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{money(m.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </section>
+    </div>
+  );
+}
+
+// ── Balance as at a past date ─────────────────────────────────────────
+type AsAtRow = { item: string; item_name: string; uom: string; warehouse: string; warehouse_name: string; actual_qty: number; valuation_rate: number; stock_value: number };
+
+function BalanceAsAtReport() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [picked, setPicked] = useState(today);
+  const [onDate, setOnDate] = useState(today);
+  const { data, loading } = useReport<{ rows: AsAtRow[]; total_value: number; on_date: string }>("colossal_stock.api.reports.balance_as_at", { on_date: onDate }, [onDate]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          As at the end of
+          <Input type="date" value={picked} max={today} onChange={(e) => setPicked(e.target.value)} className="w-44" />
+        </label>
+        <Button onClick={() => setOnDate(picked)}><CalendarClock className="mr-1.5 h-4 w-4" />Show position</Button>
+        {data && <p className="ml-auto text-sm text-muted-foreground">Total value <span className="font-semibold text-foreground tabular-nums">{money(data.total_value)}</span></p>}
+      </div>
+      {loading ? <Spin /> : !data || data.rows.length === 0 ? (
+        <p className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">No stock on hand as at {onDate}.</p>
+      ) : (
+        <Card>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2.5">Item</th>
+                <th className="px-4 py-2.5">Warehouse</th>
+                <th className="px-4 py-2.5 text-right">On hand</th>
+                <th className="px-4 py-2.5 text-right">Unit cost</th>
+                <th className="px-4 py-2.5 text-right">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((r, i) => (
+                <tr key={`${r.item}-${r.warehouse}-${i}`} className="border-b last:border-0 hover:bg-muted/30">
+                  <td className="px-4 py-2.5"><div className="font-medium text-foreground">{r.item_name}</div><div className="text-xs text-muted-foreground">{r.item}</div></td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{r.warehouse_name}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{num(r.actual_qty)} {r.uom}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{money(r.valuation_rate)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums font-medium">{money(r.stock_value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
     </div>
   );
 }

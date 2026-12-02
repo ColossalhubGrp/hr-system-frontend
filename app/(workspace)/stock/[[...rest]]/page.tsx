@@ -15,6 +15,7 @@ import {
   Power,
   PowerOff,
   Tags,
+  Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
@@ -329,6 +330,8 @@ function MoveStockForm({
   const [target, setTarget] = useState("");
   const [batch, setBatch] = useState("");
   const [serials, setSerials] = useState("");
+  const [uom, setUom] = useState("");
+  const [uoms, setUoms] = useState<Array<{ uom: string; conversion_factor: number }>>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -338,6 +341,7 @@ function MoveStockForm({
   const selected = items.find((i) => i.name === item);
   const isBatch = selected?.has_batch_no === 1;
   const isSerial = selected?.has_serial_no === 1;
+  const factor = uoms.find((u) => u.uom === uom)?.conversion_factor || 1;
   const serialCount = serials
     .split(/[\n,]/)
     .map((s) => s.trim())
@@ -347,6 +351,18 @@ function MoveStockForm({
     setItem(v);
     setBatch("");
     setSerials("");
+    const picked = items.find((i) => i.name === v);
+    setUom(picked?.stock_uom || "");
+    setUoms(picked ? [{ uom: picked.stock_uom, conversion_factor: 1 }] : []);
+    if (v) {
+      apiClient
+        .apiCall<{ uoms: Array<{ uom: string; conversion_factor: number }> }>(
+          "colossal_stock.api.items.item_uoms",
+          { item: v },
+        )
+        .then((r) => setUoms(r.uoms || []))
+        .catch(() => undefined);
+    }
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -361,12 +377,12 @@ function MoveStockForm({
     if (purpose === "Transfer" && source === target)
       return setError("Source and target must differ.");
     if (isBatch && !batch.trim()) return setError("This item is batch-tracked — enter a batch number.");
-    if (isSerial && serialCount !== q)
-      return setError(`Enter exactly ${q} serial number(s); you have ${serialCount}.`);
+    if (isSerial && serialCount !== q * factor)
+      return setError(`Enter exactly ${q * factor} serial number(s); you have ${serialCount}.`);
 
     setSaving(true);
     try {
-      const row: Record<string, unknown> = { item, qty: q };
+      const row: Record<string, unknown> = { item, qty: q, uom: uom || undefined };
       if (purpose === "Receipt") row.rate = rate ? Number(rate) : 0;
       if (isBatch) row.batch_no = batch.trim();
       if (isSerial) row.serial_nos = serials.trim();
@@ -424,8 +440,20 @@ function MoveStockForm({
         <Field label="Quantity *">
           <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" placeholder="0" />
         </Field>
+        {uoms.length > 1 && (
+          <Field label="Unit">
+            <Select value={uom} onChange={setUom}>
+              {uoms.map((u) => (
+                <option key={u.uom} value={u.uom}>
+                  {u.uom}
+                  {u.conversion_factor !== 1 ? ` (×${u.conversion_factor})` : ""}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         {purpose === "Receipt" && (
-          <Field label="Rate (cost in)">
+          <Field label={uoms.length > 1 && uom !== selected?.stock_uom ? `Rate (per ${uom})` : "Rate (cost in)"}>
             <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder="0.00" />
           </Field>
         )}
@@ -455,7 +483,7 @@ function MoveStockForm({
 
       {isSerial && (
         <div className="mt-3">
-          <Field label={`Serial numbers * (${serialCount}/${qty || 0})`}>
+          <Field label={`Serial numbers * (${serialCount}/${(Number(qty) || 0) * factor})`}>
             <textarea
               value={serials}
               onChange={(e) => setSerials(e.target.value)}
@@ -1118,6 +1146,8 @@ function AddItemForm({
   const [group, setGroup] = useState("");
   const [rate, setRate] = useState("");
   const [barcode, setBarcode] = useState("");
+  const [baseUom, setBaseUom] = useState("Nos");
+  const [extraUoms, setExtraUoms] = useState<Array<{ uom: string; factor: string }>>([]);
   const [batchTracked, setBatchTracked] = useState(false);
   const [serialTracked, setSerialTracked] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1131,15 +1161,28 @@ function AddItemForm({
     if (!code.trim() || saving) return;
     setSaving(true);
     setError(null);
+    const base = baseUom.trim() || "Nos";
+    const cleanUoms = extraUoms
+      .map((u) => ({ uom: u.uom.trim(), conversion_factor: Number(u.factor) }))
+      .filter((u) => u.uom && u.uom !== base && u.conversion_factor > 0);
+    for (const u of extraUoms) {
+      if (u.uom.trim() && !(Number(u.factor) > 0)) {
+        setError(`Set how many ${base} make one ${u.uom.trim()}.`);
+        setSaving(false);
+        return;
+      }
+    }
     try {
       await apiClient.apiCall("colossal_stock.api.items.create_item", {
         item_code: code.trim(),
         item_name: name.trim() || undefined,
         item_group: group || undefined,
+        stock_uom: base,
         standard_rate: rate ? Number(rate) : 0,
         barcode: barcode.trim() || undefined,
         has_batch_no: batchTracked ? 1 : 0,
         has_serial_no: serialTracked ? 1 : 0,
+        uoms: cleanUoms.length ? JSON.stringify(cleanUoms) : undefined,
       });
       onCreated();
     } catch (err) {
@@ -1171,9 +1214,62 @@ function AddItemForm({
         <Field label="Selling rate">
           <Input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder="0.00" />
         </Field>
+        <Field label="Counted in">
+          <Input value={baseUom} onChange={(e) => setBaseUom(e.target.value)} placeholder="e.g. Each, Kg, Litre" />
+        </Field>
         <Field label="Barcode">
           <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="optional" />
         </Field>
+      </div>
+
+      <div className="mt-4 rounded-lg border bg-muted/30 p-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-foreground">Bulk units</p>
+            <p className="text-xs text-muted-foreground">
+              Sell or receive in bigger packs — say how many {baseUom.trim() || "base units"} each pack holds.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setExtraUoms((u) => [...u, { uom: "", factor: "" }])}
+          >
+            Add a unit
+          </Button>
+        </div>
+        {extraUoms.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {extraUoms.map((u, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <Input
+                  value={u.uom}
+                  onChange={(e) => setExtraUoms((arr) => arr.map((x, j) => (j === i ? { ...x, uom: e.target.value } : x)))}
+                  placeholder="Unit name, e.g. Box"
+                  className="flex-1"
+                />
+                <span className="text-xs text-muted-foreground">=</span>
+                <Input
+                  value={u.factor}
+                  onChange={(e) => setExtraUoms((arr) => arr.map((x, j) => (j === i ? { ...x, factor: e.target.value } : x)))}
+                  inputMode="decimal"
+                  placeholder="12"
+                  className="w-24 text-right tabular-nums"
+                />
+                <span className="w-20 shrink-0 text-xs text-muted-foreground">{baseUom.trim() || "base"}</span>
+                <button
+                  type="button"
+                  onClick={() => setExtraUoms((arr) => arr.filter((_, j) => j !== i))}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-destructive"
+                  aria-label="Remove unit"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <div className="mt-3 flex flex-wrap gap-5">
         <Toggle

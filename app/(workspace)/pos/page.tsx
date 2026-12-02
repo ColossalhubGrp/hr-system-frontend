@@ -79,6 +79,8 @@ type Boot = {
   warehouses: Array<{ name: string; warehouse_name: string }>;
 };
 
+type UomOption = { uom: string; conversion_factor: number; is_default?: 0 | 1 };
+
 type Product = {
   name: string;
   item_code: string;
@@ -89,20 +91,25 @@ type Product = {
   has_batch_no: 0 | 1;
   has_serial_no: 0 | 1;
   on_hand: number;
+  uoms?: UomOption[];
 };
 
 type CartLine = {
   item: string;
   item_code: string;
   item_name: string;
-  priceListRate: number; // catalogue price
-  rate: number; // effective (possibly discounted) price
+  priceListRate: number; // catalogue price (per chosen unit)
+  rate: number; // effective (possibly discounted) price (per chosen unit)
   qty: number;
   on_hand: number;
   has_batch: boolean;
   has_serial: boolean;
   batch_no: string;
   serial_nos: string;
+  uom: string; // unit sold
+  baseUom: string; // the item's base (stock) unit
+  baseRate: number; // catalogue price per base unit
+  uoms: UomOption[]; // units this item can be sold in
 };
 
 type PayLine = { mode: string; amount: number };
@@ -124,6 +131,7 @@ type Receipt = {
   items: Array<{
     item_name: string;
     qty: number;
+    uom?: string;
     price_list_rate: number;
     discount_percentage: number;
     rate: number;
@@ -243,6 +251,7 @@ export default function PosPage() {
         return next;
       }
       const price = Number(p.standard_rate) || 0;
+      const uoms = p.uoms && p.uoms.length ? p.uoms : [{ uom: p.stock_uom, conversion_factor: 1 }];
       return [
         ...c,
         {
@@ -257,6 +266,10 @@ export default function PosPage() {
           has_serial: p.has_serial_no === 1,
           batch_no: "",
           serial_nos: "",
+          uom: p.stock_uom,
+          baseUom: p.stock_uom,
+          baseRate: price,
+          uoms,
         },
       ];
     });
@@ -264,6 +277,17 @@ export default function PosPage() {
 
   const setLine = (idx: number, patch: Partial<CartLine>) =>
     setCart((c) => c.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+  // Switching units re-prices the line off the per-base-unit catalogue price,
+  // so a box of 12 is priced at 12× a single, before any manual edit.
+  const changeUom = (idx: number, uom: string) =>
+    setCart((c) =>
+      c.map((l, i) => {
+        if (i !== idx) return l;
+        const factor = l.uoms.find((u) => u.uom === uom)?.conversion_factor || 1;
+        const price = Number((l.baseRate * factor).toFixed(6));
+        return { ...l, uom, priceListRate: price, rate: price };
+      }),
+    );
   const removeLine = (idx: number) => setCart((c) => c.filter((_, i) => i !== idx));
 
   const refreshShift = useCallback(async () => {
@@ -384,8 +408,10 @@ export default function PosPage() {
       if (l.has_batch && !l.batch_no.trim())
         return setError(`${l.item_code} is batch-tracked — enter a batch number.`);
       if (l.has_serial) {
+        const factor = l.uoms.find((u) => u.uom === l.uom)?.conversion_factor || 1;
+        const need = l.qty * factor;
         const n = l.serial_nos.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).length;
-        if (n !== l.qty) return setError(`${l.item_code}: enter ${l.qty} serial number(s).`);
+        if (n !== need) return setError(`${l.item_code}: enter ${need} serial number(s).`);
       }
     }
     if (paid <= EPS) return setError("Take at least one payment.");
@@ -409,6 +435,7 @@ export default function PosPage() {
           cart.map((l) => ({
             item: l.item,
             qty: l.qty,
+            uom: l.uom,
             rate: l.rate,
             price_list_rate: l.priceListRate,
             batch_no: l.has_batch ? l.batch_no.trim() : undefined,
@@ -600,6 +627,7 @@ export default function PosPage() {
                     warehouse={warehouse}
                     onQty={(q) => setLine(idx, { qty: q })}
                     onRate={(r) => setLine(idx, { rate: r })}
+                    onUom={(u) => changeUom(idx, u)}
                     onBatch={(b) => setLine(idx, { batch_no: b })}
                     onSerials={(s) => setLine(idx, { serial_nos: s })}
                     onRemove={() => removeLine(idx)}
@@ -1119,6 +1147,7 @@ type Returnable = {
     item: string;
     item_name: string;
     qty: number;
+    uom?: string;
     returned: number;
     returnable: number;
     rate: number;
@@ -1195,7 +1224,8 @@ function RefundModal({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-foreground">{i.item_name}</p>
                   <p className="text-xs text-muted-foreground">
-                    bought {i.qty} · returnable {i.returnable} · {money(data.currency, i.rate)}
+                    bought {i.qty}{i.uom ? ` ${i.uom}` : ""} · returnable {i.returnable}
+                    {i.uom ? ` ${i.uom}` : ""} · {money(data.currency, i.rate)}
                   </p>
                 </div>
                 <Input
@@ -1479,6 +1509,7 @@ function CartRow({
   warehouse,
   onQty,
   onRate,
+  onUom,
   onBatch,
   onSerials,
   onRemove,
@@ -1488,6 +1519,7 @@ function CartRow({
   warehouse: string;
   onQty: (q: number) => void;
   onRate: (r: number) => void;
+  onUom: (u: string) => void;
   onBatch: (b: string) => void;
   onSerials: (s: string) => void;
   onRemove: () => void;
@@ -1521,11 +1553,13 @@ function CartRow({
     }
   }, [line.item, line.has_batch, line.has_serial, warehouse]);
 
+  const serialFactor = line.uoms.find((u) => u.uom === line.uom)?.conversion_factor || 1;
+  const serialsNeeded = line.qty * serialFactor;
   const chosenSerials = line.serial_nos.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
   const toggleSerial = (sn: string) => {
     const set = new Set(chosenSerials);
     if (set.has(sn)) set.delete(sn);
-    else if (set.size < line.qty) set.add(sn);
+    else if (set.size < serialsNeeded) set.add(sn);
     onSerials(Array.from(set).join("\n"));
   };
   return (
@@ -1585,6 +1619,23 @@ function CartRow({
             <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
+        {line.uoms.length > 1 ? (
+          <select
+            value={line.uom}
+            onChange={(e) => onUom(e.target.value)}
+            className="h-7 rounded-md border border-input bg-background px-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+            aria-label="Unit"
+          >
+            {line.uoms.map((u) => (
+              <option key={u.uom} value={u.uom}>
+                {u.uom}
+                {u.uom !== line.baseUom ? ` (×${u.conversion_factor})` : ""}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-xs text-muted-foreground">{line.uom}</span>
+        )}
         <button type="button" onClick={onRemove} className="ml-auto grid h-7 w-7 place-items-center text-muted-foreground hover:text-destructive">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -1611,7 +1662,7 @@ function CartRow({
       {line.has_serial && (
         <div className="mt-2">
           <p className="mb-1 text-xs text-muted-foreground">
-            Pick {line.qty} serial{line.qty === 1 ? "" : "s"} ({chosenSerials.length}/{line.qty})
+            Pick {serialsNeeded} serial{serialsNeeded === 1 ? "" : "s"} ({chosenSerials.length}/{serialsNeeded})
           </p>
           {serials.length === 0 ? (
             <p className="text-xs text-muted-foreground">No serials in stock here.</p>
@@ -1666,7 +1717,7 @@ function ReceiptModal({
           {receipt.items.map((it, i) => (
             <div key={i} className="flex justify-between gap-2">
               <span className="truncate text-muted-foreground">
-                {it.qty} × {it.item_name}
+                {it.qty}{it.uom ? ` ${it.uom}` : ""} × {it.item_name}
               </span>
               <span className="tabular-nums">{money(receipt.currency, it.amount)}</span>
             </div>

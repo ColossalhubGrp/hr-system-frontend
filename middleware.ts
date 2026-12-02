@@ -36,6 +36,12 @@ const PUBLIC_PATHS = [
   // resolve the token without bouncing to /login.
   "/analytics/shared",
   "/api/analytics/shared",
+  // Public receipt verification — a customer scans the QR on their POS
+  // receipt. The page (/verify-receipt/<token>) and its proxy
+  // (/api/verify-receipt/<token>) resolve the token against an
+  // allow_guest=True method, so both must bypass the login gate.
+  "/verify-receipt",
+  "/api/verify-receipt",
   // Uptime probe — must answer without a session.
   "/api/health",
 ];

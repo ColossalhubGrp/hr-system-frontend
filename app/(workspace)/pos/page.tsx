@@ -25,7 +25,9 @@ import {
   Trash,
   LayoutGrid,
   List,
+  Printer,
 } from "lucide-react";
+import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -131,6 +133,7 @@ type Customer = {
 type Receipt = {
   name: string;
   currency: string;
+  posting_date?: string;
   is_return?: 0 | 1;
   items: Array<{
     item_name: string;
@@ -160,6 +163,7 @@ type Receipt = {
   fiscal_status: string;
   fiscal_receipt_no: string | null;
   fiscal_qr: string | null;
+  verify_token: string | null;
 };
 
 const EPS = 0.005;
@@ -1859,6 +1863,52 @@ function ReceiptModal({
   const pays = (receipt.payments || []).map((p) =>
     "mode" in p ? p : { mode: p.mode_of_payment, amount: p.amount },
   ) as PayLine[];
+  const printCanvasRef = useRef<HTMLCanvasElement>(null);
+  const verifyUrl =
+    receipt.verify_token && typeof window !== "undefined"
+      ? `${window.location.origin}/verify-receipt/${receipt.verify_token}`
+      : null;
+
+  const printReceipt = () => {
+    const qrImg = printCanvasRef.current?.toDataURL("image/png");
+    const w = window.open("", "_blank", "width=380,height=640");
+    if (!w) return;
+    const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c] as string));
+    const rows = receipt.items
+      .map((it) => `<tr><td>${esc(it.item_name)}<div class="s">${it.qty}${it.uom ? " " + esc(it.uom) : ""} × ${money(receipt.currency, it.rate ?? it.amount)}</div></td><td class="r">${money(receipt.currency, it.amount)}</td></tr>`)
+      .join("");
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(receipt.name)}</title><style>
+      *{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#111}
+      body{width:300px;margin:0 auto;padding:12px}
+      h1{font-size:14px;text-align:center;margin:0 0 2px}
+      .c{text-align:center;color:#555;font-size:11px;margin-bottom:8px}
+      table{width:100%;border-collapse:collapse}
+      td{padding:3px 0;vertical-align:top}
+      .r{text-align:right;white-space:nowrap}
+      .s{color:#777;font-size:10px}
+      .tot{border-top:1px dashed #999;margin-top:6px;padding-top:6px}
+      .tot .g{font-weight:700;font-size:13px}
+      .qr{text-align:center;margin-top:12px}
+      .qr img{width:120px;height:120px}
+      .qr div{font-size:10px;color:#555;margin-top:4px}
+    </style></head><body>
+      <h1>${esc(receipt.name)}</h1>
+      <div class="c">${isReturn ? "REFUND" : "SALE"} · ${esc(receipt.posting_date || "")}</div>
+      <table>${rows}</table>
+      <div class="tot">
+        <table>
+          <tr><td>Net</td><td class="r">${money(receipt.currency, receipt.net_total)}</td></tr>
+          <tr><td>Tax</td><td class="r">${money(receipt.currency, receipt.tax_amount)}</td></tr>
+          <tr><td class="g">${isReturn ? "Refunded" : "Total"}</td><td class="r g">${money(receipt.currency, receipt.grand_total)}</td></tr>
+        </table>
+      </div>
+      ${qrImg ? `<div class="qr"><img src="${qrImg}"/><div>Scan to verify this receipt</div></div>` : ""}
+      ${footer ? `<div class="c" style="margin-top:10px">${esc(footer)}</div>` : ""}
+      <script>window.onload=function(){window.print();setTimeout(function(){window.close()},300)}</script>
+    </body></html>`);
+    w.document.close();
+  };
+
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div className="w-full max-w-sm rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -1908,10 +1958,25 @@ function ReceiptModal({
             {receipt.fiscal_receipt_no ? ` · ${receipt.fiscal_receipt_no}` : ""}
           </span>
         </div>
+        {verifyUrl && (
+          <div className="mt-3 flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-3">
+            <div className="rounded bg-white p-1.5">
+              <QRCodeSVG value={verifyUrl} size={92} />
+            </div>
+            <p className="text-[11px] text-muted-foreground">Scan to verify this receipt</p>
+            {/* Hidden canvas copy used to embed the QR in the printout. */}
+            <div className="hidden"><QRCodeCanvas ref={printCanvasRef} value={verifyUrl} size={240} /></div>
+          </div>
+        )}
         {footer && <p className="mt-3 text-center text-xs text-muted-foreground">{footer}</p>}
-        <Button className="mt-4 w-full" onClick={onClose}>
-          New sale
-        </Button>
+        <div className="mt-4 flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={printReceipt}>
+            <Printer className="mr-1.5 h-4 w-4" />Print
+          </Button>
+          <Button className="flex-1" onClick={onClose}>
+            New sale
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -16,6 +16,8 @@ import {
   LockKeyhole,
   DoorOpen,
   DoorClosed,
+  RotateCcw,
+  History,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -100,6 +102,7 @@ type PayLine = { mode: string; amount: number };
 type Receipt = {
   name: string;
   currency: string;
+  is_return?: 0 | 1;
   items: Array<{
     item_name: string;
     qty: number;
@@ -146,6 +149,8 @@ export default function PosPage() {
   const [showOpenTill, setShowOpenTill] = useState(false);
   const [showCloseTill, setShowCloseTill] = useState(false);
   const [zReport, setZReport] = useState<ShiftSummary | null>(null);
+  const [showReceipts, setShowReceipts] = useState(false);
+  const [refundName, setRefundName] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const loadProducts = useCallback(async (wh: string, q: string) => {
@@ -361,6 +366,10 @@ export default function PosPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setShowReceipts(true)}>
+            <History className="mr-1.5 h-4 w-4" />
+            Receipts
+          </Button>
           {shift ? (
             <>
               <span className="hidden items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:flex">
@@ -629,7 +638,238 @@ export default function PosPage() {
         />
       )}
       {zReport && <ZReportModal summary={zReport} currency={currency} onClose={() => setZReport(null)} />}
+      {showReceipts && (
+        <ReceiptsModal
+          currency={currency}
+          onClose={() => setShowReceipts(false)}
+          onRefund={(name) => {
+            setShowReceipts(false);
+            setRefundName(name);
+          }}
+        />
+      )}
+      {refundName && (
+        <RefundModal
+          name={refundName}
+          methods={boot.payment_methods}
+          onCancel={() => setRefundName(null)}
+          onDone={(r) => {
+            setRefundName(null);
+            setReceipt(r);
+            void refreshShift();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function ReceiptsModal({
+  currency,
+  onClose,
+  onRefund,
+}: {
+  currency: string;
+  onClose: () => void;
+  onRefund: (name: string) => void;
+}) {
+  const [entries, setEntries] = useState<
+    Array<{
+      name: string;
+      posting_date: string;
+      customer_name: string | null;
+      grand_total: number;
+      payment_status: string;
+      is_return: 0 | 1;
+      docstatus: number;
+    }>
+  >([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await apiClient.apiCall<{ entries: typeof entries }>(
+          "colossal_stock.api.pos.list_receipts",
+          { limit_page_length: 40 },
+        );
+        setEntries(res.entries || []);
+      } catch {
+        setEntries([]);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+  return (
+    <Modal onClose={onClose} title="Receipts" icon={<History className="h-6 w-6 text-primary" />}>
+      <div className="mt-3 max-h-[60vh] overflow-y-auto">
+        {loading ? (
+          <div className="grid h-24 place-items-center text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+        ) : entries.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No receipts yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {entries.map((e) => (
+              <li key={e.name} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">
+                    {e.name}
+                    {e.is_return ? <span className="ml-1.5 text-xs text-amber-600">return</span> : null}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {e.posting_date}
+                    {e.customer_name ? ` · ${e.customer_name}` : ""} · {e.payment_status}
+                  </p>
+                </div>
+                <span className="shrink-0 tabular-nums">{money(currency, e.grand_total)}</span>
+                {!e.is_return && e.docstatus === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRefund(e.name)}
+                    className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
+                  >
+                    <RotateCcw className="mr-1 inline h-3 w-3" />
+                    Refund
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Button variant="outline" className="mt-3 w-full" onClick={onClose}>
+        Close
+      </Button>
+    </Modal>
+  );
+}
+
+type Returnable = {
+  name: string;
+  currency: string;
+  customer_name: string | null;
+  items: Array<{
+    item: string;
+    item_name: string;
+    qty: number;
+    returned: number;
+    returnable: number;
+    rate: number;
+  }>;
+};
+
+function RefundModal({
+  name,
+  methods,
+  onCancel,
+  onDone,
+}: {
+  name: string;
+  methods: string[];
+  onCancel: () => void;
+  onDone: (receipt: Receipt) => void;
+}) {
+  const [data, setData] = useState<Returnable | null>(null);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [method, setMethod] = useState(methods[0] ?? "Cash");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await apiClient.apiCall<Returnable>("colossal_stock.api.pos.returnable", { name });
+        setData(d);
+        const init: Record<string, string> = {};
+        d.items.forEach((i) => (init[i.item] = String(i.returnable)));
+        setQty(init);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "Couldn't load the sale.");
+      }
+    })();
+  }, [name]);
+
+  const go = async () => {
+    if (!data) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const items = data.items
+        .filter((i) => (Number(qty[i.item]) || 0) > 0)
+        .map((i) => ({ item: i.item, qty: Math.min(Number(qty[i.item]) || 0, i.returnable) }));
+      if (items.length === 0) {
+        setErr("Choose at least one item to return.");
+        setBusy(false);
+        return;
+      }
+      const r = await apiClient.apiCall<Receipt>("colossal_stock.api.pos.return_receipt", {
+        name,
+        items: JSON.stringify(items),
+        refund_mode: method, // backend refunds the computed total via this method
+      });
+      onDone(r);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't process the refund.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onCancel} title={`Refund ${name}`} icon={<RotateCcw className="h-6 w-6 text-primary" />}>
+      {!data ? (
+        <div className="grid h-24 place-items-center text-muted-foreground">
+          {err ? <span className="text-xs text-destructive">{err}</span> : <Loader2 className="h-5 w-5 animate-spin" />}
+        </div>
+      ) : (
+        <>
+          <ul className="mt-3 flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto">
+            {data.items.map((i) => (
+              <li key={i.item} className="flex items-center gap-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">{i.item_name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    bought {i.qty} · returnable {i.returnable} · {money(data.currency, i.rate)}
+                  </p>
+                </div>
+                <Input
+                  value={qty[i.item] ?? ""}
+                  onChange={(e) => setQty((q) => ({ ...q, [i.item]: e.target.value }))}
+                  inputMode="decimal"
+                  disabled={i.returnable <= 0}
+                  className="h-8 w-20 text-right tabular-nums"
+                />
+              </li>
+            ))}
+          </ul>
+          <label className="mt-3 block text-sm">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Refund via</span>
+            <select
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            >
+              {methods.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+          <div className="mt-4 flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={onCancel} disabled={busy}>
+              Cancel
+            </Button>
+            <Button className="flex-1" onClick={go} disabled={busy}>
+              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-1.5 h-4 w-4" />}
+              Refund
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -980,6 +1220,7 @@ function ReceiptModal({
   onClose: () => void;
 }) {
   const fiscal = receipt.fiscal_status;
+  const isReturn = receipt.is_return === 1;
   const pays = (receipt.payments || []).map((p) =>
     "mode" in p ? p : { mode: p.mode_of_payment, amount: p.amount },
   ) as PayLine[];
@@ -988,7 +1229,7 @@ function ReceiptModal({
       <div className="w-full max-w-sm rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-col items-center gap-1 text-center">
           <CheckCircle2 className="h-8 w-8 text-emerald-600" />
-          <h2 className="text-lg font-semibold text-foreground">Sale complete</h2>
+          <h2 className="text-lg font-semibold text-foreground">{isReturn ? "Refund complete" : "Sale complete"}</h2>
           <p className="text-xs text-muted-foreground">{receipt.name}</p>
         </div>
         <div className="mt-4 space-y-1 border-y py-3 text-sm">

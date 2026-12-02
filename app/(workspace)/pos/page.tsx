@@ -13,10 +13,49 @@ import {
   ReceiptText,
   Pencil,
   X,
+  LockKeyhole,
+  DoorOpen,
+  DoorClosed,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+type Shift = {
+  name: string;
+  warehouse: string;
+  cashier: string;
+  opening_time: string | null;
+  opening_cash: number;
+  receipt_count: number;
+  total_sales: number;
+  total_returns: number;
+  net_sales: number;
+  per_mode: Record<string, number>;
+  expected_cash: number;
+};
+
+type ShiftSummary = {
+  name: string;
+  cashier: string;
+  warehouse: string;
+  opening_time: string | null;
+  closing_time: string | null;
+  opening_cash: number;
+  receipt_count: number;
+  total_sales: number;
+  total_returns: number;
+  net_sales: number;
+  expected_cash: number;
+  counted_cash: number;
+  cash_difference: number;
+  tenders: Array<{
+    mode_of_payment: string;
+    expected_amount: number;
+    counted_amount: number;
+    difference: number;
+  }>;
+};
 
 type Boot = {
   default_warehouse: string | null;
@@ -25,6 +64,8 @@ type Boot = {
   payment_methods: string[];
   receipt_footer: string | null;
   fiscalisation_enabled: boolean;
+  require_shift: boolean;
+  shift: Shift | null;
   warehouses: Array<{ name: string; warehouse_name: string }>;
 };
 
@@ -100,6 +141,11 @@ export default function PosPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [shift, setShift] = useState<Shift | null>(null);
+  const [requireShift, setRequireShift] = useState(false);
+  const [showOpenTill, setShowOpenTill] = useState(false);
+  const [showCloseTill, setShowCloseTill] = useState(false);
+  const [zReport, setZReport] = useState<ShiftSummary | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const loadProducts = useCallback(async (wh: string, q: string) => {
@@ -124,7 +170,9 @@ export default function PosPage() {
         const b = await apiClient.apiCall<Boot>("colossal_stock.api.pos.boot", {});
         setBoot(b);
         setTaxRate(b.tax_rate ?? 0);
-        const wh = b.default_warehouse ?? b.warehouses?.[0]?.name ?? "";
+        setRequireShift(!!b.require_shift);
+        setShift(b.shift ?? null);
+        const wh = b.shift?.warehouse ?? b.default_warehouse ?? b.warehouses?.[0]?.name ?? "";
         setWarehouse(wh);
         await loadProducts(wh, "");
       } catch {
@@ -142,6 +190,7 @@ export default function PosPage() {
   const paid = useMemo(() => payments.reduce((s, p) => s + (Number(p.amount) || 0), 0), [payments]);
   const change = Math.max(0, paid - grand);
   const outstanding = Math.max(0, grand - paid);
+  const gated = requireShift && !shift;
 
   const addToCart = (p: Product) => {
     setError(null);
@@ -175,6 +224,37 @@ export default function PosPage() {
   const setLine = (idx: number, patch: Partial<CartLine>) =>
     setCart((c) => c.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   const removeLine = (idx: number) => setCart((c) => c.filter((_, i) => i !== idx));
+
+  const refreshShift = useCallback(async () => {
+    try {
+      const s = await apiClient.apiCall<Shift | null>("colossal_stock.api.pos.current_shift", {});
+      setShift(s ?? null);
+    } catch {
+      /* leave shift as-is */
+    }
+  }, []);
+
+  const openTill = async (openingCash: number) => {
+    const s = await apiClient.apiCall<Shift>("colossal_stock.api.pos.open_shift", {
+      warehouse,
+      opening_cash: openingCash,
+    });
+    setShift(s);
+    setShowOpenTill(false);
+  };
+
+  const closeTill = async (counted: Record<string, number>, countedCash: number, notes: string) => {
+    if (!shift) return;
+    const summary = await apiClient.apiCall<ShiftSummary>("colossal_stock.api.pos.close_shift", {
+      name: shift.name,
+      counted: JSON.stringify(counted),
+      counted_cash: countedCash,
+      notes: notes || undefined,
+    });
+    setShift(null);
+    setShowCloseTill(false);
+    setZReport(summary);
+  };
 
   // Payment helpers: tapping a method adds a line pre-filled with what's due.
   const addPayment = (mode: string) => {
@@ -250,6 +330,7 @@ export default function PosPage() {
       setCustomerName("");
       setShowCustomer(false);
       void loadProducts(warehouse, "");
+      void refreshShift();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't complete the sale.");
     } finally {
@@ -279,23 +360,61 @@ export default function PosPage() {
             </p>
           </div>
         </div>
-        <select
-          value={warehouse}
-          onChange={(e) => {
-            setWarehouse(e.target.value);
-            void loadProducts(e.target.value, search);
-          }}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          {boot.warehouses.map((w) => (
-            <option key={w.name} value={w.name}>
-              {w.warehouse_name}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          {shift ? (
+            <>
+              <span className="hidden items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:flex">
+                <DoorOpen className="h-3.5 w-3.5" />
+                Till open · {money(currency, shift.net_sales)} · {shift.receipt_count} sale{shift.receipt_count === 1 ? "" : "s"}
+              </span>
+              <Button variant="outline" size="sm" onClick={() => setShowCloseTill(true)}>
+                <DoorClosed className="mr-1.5 h-4 w-4" />
+                Close till
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setShowOpenTill(true)}>
+              <DoorOpen className="mr-1.5 h-4 w-4" />
+              Open till
+            </Button>
+          )}
+          <select
+            value={warehouse}
+            disabled={!!shift}
+            onChange={(e) => {
+              setWarehouse(e.target.value);
+              void loadProducts(e.target.value, search);
+            }}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+          >
+            {boot.warehouses.map((w) => (
+              <option key={w.name} value={w.name}>
+                {w.warehouse_name}
+              </option>
+            ))}
+          </select>
+        </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-4 p-4 lg:grid-cols-[1.6fr_1fr]">
+      {gated && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+            <LockKeyhole className="h-7 w-7" />
+          </span>
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">Open your till to start selling</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Count the cash float in the drawer, then open the till for this shift.
+            </p>
+          </div>
+          <Button onClick={() => setShowOpenTill(true)}>
+            <DoorOpen className="mr-1.5 h-4 w-4" />
+            Open till
+          </Button>
+        </div>
+      )}
+
+      <div hidden={gated} className="grid min-h-0 flex-1 gap-4 p-4 lg:grid-cols-[1.6fr_1fr]">
         {/* products */}
         <section className="flex min-h-0 flex-col gap-3">
           <form
@@ -497,6 +616,254 @@ export default function PosPage() {
       </div>
 
       {receipt && <ReceiptModal receipt={receipt} footer={boot.receipt_footer} onClose={() => setReceipt(null)} />}
+      {showOpenTill && (
+        <OpenTillModal currency={currency} onCancel={() => setShowOpenTill(false)} onOpen={openTill} />
+      )}
+      {showCloseTill && shift && (
+        <CloseTillModal
+          shift={shift}
+          currency={currency}
+          methods={boot.payment_methods}
+          onCancel={() => setShowCloseTill(false)}
+          onClose={closeTill}
+        />
+      )}
+      {zReport && <ZReportModal summary={zReport} currency={currency} onClose={() => setZReport(null)} />}
+    </div>
+  );
+}
+
+function OpenTillModal({
+  currency,
+  onOpen,
+  onCancel,
+}: {
+  currency: string;
+  onOpen: (openingCash: number) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [cash, setCash] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await onOpen(Number(cash) || 0);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't open the till.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal onClose={onCancel} title="Open till" icon={<DoorOpen className="h-6 w-6 text-primary" />}>
+      <label className="mt-4 block text-sm">
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">Opening cash float ({currency})</span>
+        <Input value={cash} onChange={(e) => setCash(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus />
+      </label>
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button className="flex-1" onClick={go} disabled={busy}>
+          {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+          Open till
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function CloseTillModal({
+  shift,
+  currency,
+  methods,
+  onClose,
+  onCancel,
+}: {
+  shift: Shift;
+  currency: string;
+  methods: string[];
+  onClose: (counted: Record<string, number>, countedCash: number, notes: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [countedCash, setCountedCash] = useState("");
+  const [counted, setCounted] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  // Non-cash methods that actually took money, plus any configured ones.
+  const nonCash = Array.from(
+    new Set([...Object.keys(shift.per_mode), ...methods].filter((m) => m !== "Cash")),
+  );
+  const expectedCash = shift.expected_cash;
+  const cashDiff = (Number(countedCash) || 0) - expectedCash;
+
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const map: Record<string, number> = {};
+      for (const m of nonCash) map[m] = Number(counted[m]) || 0;
+      await onClose(map, Number(countedCash) || 0, notes);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't close the till.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onCancel} title="Close till — cash up" icon={<DoorClosed className="h-6 w-6 text-primary" />}>
+      <div className="mt-3 space-y-1 rounded-lg bg-muted/50 p-3 text-sm">
+        <Row label="Gross sales" value={money(currency, shift.total_sales)} />
+        {shift.total_returns > 0 && <Row label="Returns" value={`−${money(currency, shift.total_returns)}`} />}
+        <div className="flex justify-between font-semibold">
+          <span>Net sales</span>
+          <span className="tabular-nums">{money(currency, shift.net_sales)}</span>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <p className="mb-1 text-xs font-medium text-muted-foreground">Cash drawer</p>
+        <div className="flex items-center gap-2">
+          <span className="w-28 text-xs text-muted-foreground">
+            Expected {money(currency, expectedCash)}
+          </span>
+          <Input
+            value={countedCash}
+            onChange={(e) => setCountedCash(e.target.value)}
+            inputMode="decimal"
+            placeholder="Counted cash"
+            className="h-8 flex-1 text-right tabular-nums"
+            autoFocus
+          />
+        </div>
+        {countedCash !== "" && (
+          <p className={`mt-1 text-right text-xs ${Math.abs(cashDiff) < 0.005 ? "text-muted-foreground" : cashDiff > 0 ? "text-emerald-600" : "text-destructive"}`}>
+            {cashDiff > 0 ? "Over " : cashDiff < 0 ? "Short " : ""}
+            {money(currency, Math.abs(cashDiff))}
+          </p>
+        )}
+      </div>
+
+      {nonCash.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">Other tenders</p>
+          <ul className="flex flex-col gap-1.5">
+            {nonCash.map((m) => (
+              <li key={m} className="flex items-center gap-2">
+                <span className="w-28 text-xs text-muted-foreground">
+                  {m} · {money(currency, shift.per_mode[m] || 0)}
+                </span>
+                <Input
+                  value={counted[m] ?? ""}
+                  onChange={(e) => setCounted((c) => ({ ...c, [m]: e.target.value }))}
+                  inputMode="decimal"
+                  placeholder="Counted"
+                  className="h-8 flex-1 text-right tabular-nums"
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <textarea
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        rows={2}
+        placeholder="Notes (optional)"
+        className="mt-3 w-full rounded-md border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+      />
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button className="flex-1" onClick={go} disabled={busy}>
+          {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+          Close &amp; cash up
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function ZReportModal({
+  summary,
+  currency,
+  onClose,
+}: {
+  summary: ShiftSummary;
+  currency: string;
+  onClose: () => void;
+}) {
+  return (
+    <Modal onClose={onClose} title="Till closed" icon={<DoorClosed className="h-6 w-6 text-emerald-600" />}>
+      <p className="text-center text-xs text-muted-foreground">{summary.name}</p>
+      <div className="mt-3 space-y-1 border-y py-3 text-sm">
+        <Row label="Opening float" value={money(currency, summary.opening_cash)} />
+        <Row label="Sales" value={`${summary.receipt_count} · ${money(currency, summary.total_sales)}`} />
+        {summary.total_returns > 0 && <Row label="Returns" value={`−${money(currency, summary.total_returns)}`} />}
+        <div className="flex justify-between font-semibold">
+          <span>Net sales</span>
+          <span className="tabular-nums">{money(currency, summary.net_sales)}</span>
+        </div>
+      </div>
+      <div className="mt-3 space-y-1 text-sm">
+        <p className="text-xs font-medium text-muted-foreground">Cash</p>
+        <Row label="Expected" value={money(currency, summary.expected_cash)} />
+        <Row label="Counted" value={money(currency, summary.counted_cash)} />
+        <div className={`flex justify-between font-medium ${Math.abs(summary.cash_difference) < 0.005 ? "" : summary.cash_difference > 0 ? "text-emerald-600" : "text-destructive"}`}>
+          <span>{summary.cash_difference >= 0 ? "Over" : "Short"}</span>
+          <span className="tabular-nums">{money(currency, Math.abs(summary.cash_difference))}</span>
+        </div>
+      </div>
+      {summary.tenders.length > 0 && (
+        <div className="mt-3 space-y-1 text-sm">
+          <p className="text-xs font-medium text-muted-foreground">Other tenders</p>
+          {summary.tenders.map((t, i) => (
+            <div key={i} className="flex justify-between">
+              <span className="text-muted-foreground">{t.mode_of_payment}</span>
+              <span className="tabular-nums">
+                {money(currency, t.counted_amount)}
+                <span className={`ml-2 text-xs ${Math.abs(t.difference) < 0.005 ? "text-muted-foreground" : t.difference > 0 ? "text-emerald-600" : "text-destructive"}`}>
+                  ({t.difference >= 0 ? "+" : ""}{money(currency, t.difference)})
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button className="mt-4 w-full" onClick={onClose}>
+        Done
+      </Button>
+    </Modal>
+  );
+}
+
+function Modal({
+  title,
+  icon,
+  children,
+  onClose,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-sm rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-col items-center gap-1 text-center">
+          {icon}
+          <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

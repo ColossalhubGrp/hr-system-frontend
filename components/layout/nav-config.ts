@@ -20,6 +20,7 @@ import {
   Store,
   BarChart3,
   Tag,
+  Truck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -412,6 +413,7 @@ export const NAV: NavItem[] = [
   { label: "Stock Reports", href: "/stock-reports", icon: BarChart3, requires: "HR_ADMIN" },
   { label: "Point of Sale", href: "/pos", icon: Store, requires: "HR_ADMIN" },
   { label: "Pricing", href: "/pricing", icon: Tag, requires: "HR_ADMIN" },
+  { label: "Goods In/Out", href: "/stock-trade", icon: Truck, requires: "HR_ADMIN" },
   { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },
 ];

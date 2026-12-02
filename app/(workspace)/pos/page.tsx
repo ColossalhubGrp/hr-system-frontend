@@ -574,6 +574,7 @@ export default function PosPage() {
                     key={l.item}
                     line={l}
                     currency={currency}
+                    warehouse={warehouse}
                     onQty={(q) => setLine(idx, { qty: q })}
                     onRate={(r) => setLine(idx, { rate: r })}
                     onBatch={(b) => setLine(idx, { batch_no: b })}
@@ -1420,6 +1421,7 @@ function Modal({
 function CartRow({
   line,
   currency,
+  warehouse,
   onQty,
   onRate,
   onBatch,
@@ -1428,6 +1430,7 @@ function CartRow({
 }: {
   line: CartLine;
   currency: string;
+  warehouse: string;
   onQty: (q: number) => void;
   onRate: (r: number) => void;
   onBatch: (b: string) => void;
@@ -1436,6 +1439,40 @@ function CartRow({
 }) {
   const [editPrice, setEditPrice] = useState(false);
   const discounted = line.rate < line.priceListRate - EPS;
+
+  // Available batches / serials for guided picking.
+  const [batches, setBatches] = useState<Array<{ batch_no: string; qty: number; expiry_date: string | null }>>([]);
+  const [serials, setSerials] = useState<Array<{ serial_no: string }>>([]);
+  useEffect(() => {
+    if (!warehouse) return;
+    if (line.has_batch) {
+      apiClient
+        .apiCall<{ rows: Array<{ batch_no: string; qty: number; expiry_date: string | null }> }>(
+          "colossal_stock.api.stock.batch_balance",
+          { item: line.item, warehouse },
+        )
+        .then((r) => setBatches((r.rows || []).filter((b) => b.qty > 0)))
+        .catch(() => setBatches([]));
+    }
+    if (line.has_serial) {
+      apiClient
+        .apiCall<{ rows: Array<{ serial_no: string }> }>("colossal_stock.api.stock.list_serials", {
+          item: line.item,
+          warehouse,
+          status: "Active",
+        })
+        .then((r) => setSerials(r.rows || []))
+        .catch(() => setSerials([]));
+    }
+  }, [line.item, line.has_batch, line.has_serial, warehouse]);
+
+  const chosenSerials = line.serial_nos.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  const toggleSerial = (sn: string) => {
+    const set = new Set(chosenSerials);
+    if (set.has(sn)) set.delete(sn);
+    else if (set.size < line.qty) set.add(sn);
+    onSerials(Array.from(set).join("\n"));
+  };
   return (
     <li className="rounded-lg border p-2">
       <div className="flex items-start justify-between gap-2">
@@ -1499,21 +1536,50 @@ function CartRow({
       </div>
 
       {line.has_batch && (
-        <Input
+        <select
           value={line.batch_no}
           onChange={(e) => onBatch(e.target.value)}
-          placeholder="Batch number"
-          className="mt-2 h-8"
-        />
+          className="mt-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+        >
+          <option value="">Choose a batch…</option>
+          {batches.map((b) => (
+            <option key={b.batch_no} value={b.batch_no}>
+              {b.batch_no} · {b.qty} left{b.expiry_date ? ` · exp ${b.expiry_date}` : ""}
+            </option>
+          ))}
+          {/* keep a manually-typed/unknown batch selectable */}
+          {line.batch_no && !batches.some((b) => b.batch_no === line.batch_no) && (
+            <option value={line.batch_no}>{line.batch_no}</option>
+          )}
+        </select>
       )}
       {line.has_serial && (
-        <textarea
-          value={line.serial_nos}
-          onChange={(e) => onSerials(e.target.value)}
-          rows={2}
-          placeholder={`${line.qty} serial number(s), one per line`}
-          className="mt-2 w-full rounded-md border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-        />
+        <div className="mt-2">
+          <p className="mb-1 text-xs text-muted-foreground">
+            Pick {line.qty} serial{line.qty === 1 ? "" : "s"} ({chosenSerials.length}/{line.qty})
+          </p>
+          {serials.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No serials in stock here.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              {serials.map((s) => {
+                const on = chosenSerials.includes(s.serial_no);
+                return (
+                  <button
+                    key={s.serial_no}
+                    type="button"
+                    onClick={() => toggleSerial(s.serial_no)}
+                    className={`rounded-md border px-2 py-1 text-xs transition ${
+                      on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:border-primary"
+                    }`}
+                  >
+                    {s.serial_no}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
     </li>
   );

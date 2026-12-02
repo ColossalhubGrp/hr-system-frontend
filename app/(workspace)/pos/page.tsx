@@ -23,6 +23,8 @@ import {
   Pause,
   Layers,
   Trash,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -188,15 +190,26 @@ export default function PosPage() {
   const [refundName, setRefundName] = useState<string | null>(null);
   const [parkedCount, setParkedCount] = useState(0);
   const [showParked, setShowParked] = useState(false);
+  const [viewMode, setViewMode] = useState<"tiles" | "list">("tiles");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [scanMsg, setScanMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const loadProducts = useCallback(async (wh: string, q: string) => {
+  const focusScan = useCallback(() => {
+    requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
+  }, []);
+
+  const loadProducts = useCallback(async (wh: string, q: string, cat = "") => {
     if (!wh) return;
     setLoading(true);
     try {
       const res = await apiClient.apiCall<{ items: Product[] }>(
         "colossal_stock.api.pos.items",
-        { warehouse: wh, search: q || undefined, limit_page_length: 60 },
+        { warehouse: wh, search: q || undefined, item_group: cat || undefined, limit_page_length: 60 },
       );
       setProducts(res.items || []);
     } catch {
@@ -221,7 +234,26 @@ export default function PosPage() {
         setBoot(null);
       }
     })();
+    apiClient
+      .apiCall<{ categories: string[] }>("colossal_stock.api.pos.categories", {})
+      .then((r) => setCategories(r.categories || []))
+      .catch(() => setCategories([]));
   }, [loadProducts]);
+
+  // Clear a scan confirmation after a moment.
+  useEffect(() => {
+    if (!scanMsg) return;
+    const t = setTimeout(() => setScanMsg(null), 2200);
+    return () => clearTimeout(t);
+  }, [scanMsg]);
+
+  // Warn before leaving the till with an unfinished sale.
+  useEffect(() => {
+    if (cart.length === 0 && payments.length === 0) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [cart.length, payments.length]);
 
   const currency = boot?.currency ?? "US$";
   const loyaltyEnabled = boot?.loyalty_enabled ?? false;
@@ -439,11 +471,22 @@ export default function PosPage() {
     );
     if (exact) {
       addToCart(exact);
+      setScanMsg({ text: `Added ${exact.item_name}`, ok: true });
       setSearch("");
-      void loadProducts(warehouse, "");
+      void loadProducts(warehouse, "", category);
+      focusScan();
     } else {
-      void loadProducts(warehouse, search);
+      // Not an exact code/barcode — treat it as a search and keep the
+      // scanner focused in case the next read is a known code.
+      setScanMsg({ text: `No exact match for “${search.trim()}” — showing results`, ok: false });
+      void loadProducts(warehouse, search, category);
+      focusScan();
     }
+  };
+
+  const pickCategory = (cat: string) => {
+    setCategory(cat);
+    void loadProducts(warehouse, search, cat);
   };
 
   const checkout = async () => {
@@ -498,8 +541,9 @@ export default function PosPage() {
       setRedeemPoints("");
       setCustomer(null);
       setShowCustomer(false);
-      void loadProducts(warehouse, "");
+      void loadProducts(warehouse, "", category);
       void refreshShift();
+      focusScan();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't complete the sale.");
     } finally {
@@ -562,7 +606,7 @@ export default function PosPage() {
             disabled={!!shift}
             onChange={(e) => {
               setWarehouse(e.target.value);
-              void loadProducts(e.target.value, search);
+              void loadProducts(e.target.value, search, category);
             }}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
           >
@@ -596,23 +640,52 @@ export default function PosPage() {
       <div hidden={gated} className="grid min-h-0 flex-1 gap-4 p-4 lg:grid-cols-[1.6fr_1fr]">
         {/* products */}
         <section className="flex min-h-0 flex-col gap-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSearchEnter();
-            }}
-            className="relative"
-          >
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              ref={searchRef}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Scan a barcode or search, then Enter"
-              className="pl-9"
-              autoFocus
-            />
-          </form>
+          <div className="flex items-center gap-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSearchEnter();
+              }}
+              className="relative flex-1"
+            >
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={searchRef}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Scan a barcode or search, then Enter"
+                className="pl-9"
+                autoFocus
+              />
+            </form>
+            {/* Tiles / list view toggle */}
+            <div className="flex overflow-hidden rounded-lg border">
+              <button type="button" onClick={() => setViewMode("tiles")} aria-pressed={viewMode === "tiles"} aria-label="Tiles view"
+                className={`grid h-9 w-9 place-items-center ${viewMode === "tiles" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => setViewMode("list")} aria-pressed={viewMode === "list"} aria-label="List view"
+                className={`grid h-9 w-9 place-items-center ${viewMode === "list" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
+                <List className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Scan feedback */}
+          {scanMsg && (
+            <p className={`text-xs ${scanMsg.ok ? "text-emerald-600" : "text-amber-600"}`} aria-live="polite">{scanMsg.text}</p>
+          )}
+
+          {/* Category chips */}
+          {categories.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              <CatChip label="All" active={category === ""} onClick={() => pickCategory("")} />
+              {categories.map((c) => (
+                <CatChip key={c} label={c} active={category === c} onClick={() => pickCategory(c)} />
+              ))}
+            </div>
+          )}
+
           <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border p-3">
             {loading ? (
               <div className="grid h-40 place-items-center text-muted-foreground">
@@ -622,7 +695,7 @@ export default function PosPage() {
               <div className="grid h-40 place-items-center text-sm text-muted-foreground">
                 No items.
               </div>
-            ) : (
+            ) : viewMode === "tiles" ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                 {products.map((p) => {
                   const out = p.on_hand <= 0;
@@ -647,6 +720,28 @@ export default function PosPage() {
                   );
                 })}
               </div>
+            ) : (
+              <ul className="flex flex-col divide-y">
+                {products.map((p) => {
+                  const out = p.on_hand <= 0;
+                  return (
+                    <li key={p.name}>
+                      <button
+                        type="button"
+                        onClick={() => addToCart(p)}
+                        className="flex w-full items-center gap-3 px-2 py-2 text-left transition hover:bg-muted/50"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">{p.item_name}</span>
+                          <span className="block text-xs text-muted-foreground">{p.item_code}</span>
+                        </span>
+                        <span className={`shrink-0 text-xs tabular-nums ${out ? "text-destructive" : "text-muted-foreground"}`}>{p.on_hand} {p.stock_uom}</span>
+                        <span className="shrink-0 w-24 text-right text-sm font-semibold tabular-nums">{money(currency, p.standard_rate)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         </section>
@@ -893,6 +988,18 @@ export default function PosPage() {
         />
       )}
     </div>
+  );
+}
+
+function CatChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full px-3 py-1 text-xs font-medium transition ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}
+    >
+      {label}
+    </button>
   );
 }
 

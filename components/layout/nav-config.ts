@@ -11,16 +11,11 @@ import {
   HandCoins,
   ShieldCheck,
   Database,
-  Boxes,
   Settings,
   TrendingUp,
   Package,
   ShoppingCart,
   Factory,
-  Store,
-  BarChart3,
-  Tag,
-  Truck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -100,7 +95,6 @@ export const GROUP_BY_ITEM: Record<string, NavGroupId> = {
 
   "Sales": "operations",
   "Stock": "operations",
-  "Point of Sale": "operations",
   "Buying": "operations",
   "Manufacturing": "operations",
 
@@ -409,13 +403,26 @@ export const NAV: NavItem[] = [
   // further up with its own 11-section child list, so it doesn't
   // appear here.)
   { label: "Sales", href: "/sales", icon: TrendingUp, requires: "HR_ADMIN" },
-  { label: "Stock", href: "/stock", icon: Package, requires: "HR_ADMIN" },
-  { label: "Stock Reports", href: "/stock-reports", icon: BarChart3, requires: "HR_ADMIN" },
-  { label: "Point of Sale", href: "/pos", icon: Store, requires: "HR_ADMIN" },
-  { label: "Pricing", href: "/pricing", icon: Tag, requires: "HR_ADMIN" },
-  { label: "Goods In/Out", href: "/stock-trade", icon: Truck, requires: "HR_ADMIN" },
-  { label: "Warehouse Ops", href: "/stock-operations", icon: Boxes, requires: "HR_ADMIN" },
-  { label: "Stock Settings", href: "/stock-settings", icon: Settings, requires: "HR_ADMIN" },
+
+  // One "Stock" hub holds the whole inventory + retail suite, so these
+  // sub-surfaces sit together instead of scattering across the rail.
+  {
+    label: "Stock",
+    href: "/stock",
+    icon: Package,
+    requires: "HR_ADMIN",
+    children: [
+      // matchPrefixes keeps "Items & stock" active on deep /stock/* routes
+      // without lighting up on sibling /stock-* pages (strict equality elsewhere).
+      { label: "Items & stock", href: "/stock", requires: "HR_ADMIN", matchPrefixes: ["/stock/"] },
+      { label: "Point of sale", href: "/pos", requires: "HR_ADMIN" },
+      { label: "Goods in & out", href: "/stock-trade", requires: "HR_ADMIN" },
+      { label: "Warehouse operations", href: "/stock-operations", requires: "HR_ADMIN" },
+      { label: "Pricing & promotions", href: "/pricing", requires: "HR_ADMIN" },
+      { label: "Reports", href: "/stock-reports", requires: "HR_ADMIN" },
+      { label: "Settings", href: "/stock-settings", requires: "HR_ADMIN" },
+    ],
+  },
   { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },
 ];

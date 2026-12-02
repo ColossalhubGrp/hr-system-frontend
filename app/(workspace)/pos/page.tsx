@@ -68,6 +68,7 @@ type Boot = {
   default_warehouse: string | null;
   currency: string;
   tax_rate: number;
+  price_list?: string | null;
   payment_methods: string[];
   receipt_footer: string | null;
   fiscalisation_enabled: boolean;
@@ -110,6 +111,7 @@ type CartLine = {
   baseUom: string; // the item's base (stock) unit
   baseRate: number; // catalogue price per base unit
   uoms: UomOption[]; // units this item can be sold in
+  manualPrice?: boolean; // true once the cashier overrides the price by hand
 };
 
 type PayLine = { mode: string; amount: number };
@@ -285,10 +287,55 @@ export default function PosPage() {
         if (i !== idx) return l;
         const factor = l.uoms.find((u) => u.uom === uom)?.conversion_factor || 1;
         const price = Number((l.baseRate * factor).toFixed(6));
-        return { ...l, uom, priceListRate: price, rate: price };
+        return { ...l, uom, priceListRate: price, rate: price, manualPrice: false };
       }),
     );
   const removeLine = (idx: number) => setCart((c) => c.filter((_, i) => i !== idx));
+
+  // Live promotions: when a price list is configured, re-price each line off
+  // the server as item/unit/qty/customer change (quantity breaks, customer
+  // deals, date-bound promos). Hand-edited prices are left alone. Keyed on a
+  // signature that excludes rate, so applying a new rate can't re-trigger it.
+  const priceList = boot?.price_list || null;
+  const customerName = customer?.name || null;
+  const repriceSig = cart.map((l) => `${l.item}:${l.uom}:${l.qty}:${l.manualPrice ? "m" : ""}`).join("|");
+  useEffect(() => {
+    if (!priceList || cart.length === 0) return;
+    let cancelled = false;
+    const handle = setTimeout(() => {
+      void (async () => {
+        const updates = await Promise.all(
+          cart.map(async (l) => {
+            if (l.manualPrice) return null;
+            try {
+              const r = await apiClient.apiCall<{ price_list_rate: number; rate: number }>(
+                "colossal_stock.api.pricing.price_for",
+                { item: l.item, price_list: priceList, uom: l.uom, qty: l.qty, customer: customerName || undefined },
+              );
+              return { item: l.item, uom: l.uom, plr: Number(r.price_list_rate), rate: Number(r.rate) };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        if (cancelled) return;
+        setCart((c) =>
+          c.map((l) => {
+            if (l.manualPrice) return l;
+            const u = updates.find((x) => x && x.item === l.item && x.uom === l.uom);
+            if (!u) return l;
+            if (Math.abs(u.plr - l.priceListRate) < 1e-6 && Math.abs(u.rate - l.rate) < 1e-6) return l;
+            return { ...l, priceListRate: u.plr, rate: u.rate };
+          }),
+        );
+      })();
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repriceSig, priceList, customerName]);
 
   const refreshShift = useCallback(async () => {
     try {
@@ -626,7 +673,7 @@ export default function PosPage() {
                     currency={currency}
                     warehouse={warehouse}
                     onQty={(q) => setLine(idx, { qty: q })}
-                    onRate={(r) => setLine(idx, { rate: r })}
+                    onRate={(r) => setLine(idx, { rate: r, manualPrice: true })}
                     onUom={(u) => changeUom(idx, u)}
                     onBatch={(b) => setLine(idx, { batch_no: b })}
                     onSerials={(s) => setLine(idx, { serial_nos: s })}

@@ -42,6 +42,8 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         'colossal_stock.point_of_sale.fiscal.',
         // Read-only stock reports: balance, ledger, valuation, movements, ageing.
         'colossal_stock.api.reports.',
+        // Pricing (Layer 8): price lists, item prices, promotions + live lookup.
+        'colossal_stock.api.pricing.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

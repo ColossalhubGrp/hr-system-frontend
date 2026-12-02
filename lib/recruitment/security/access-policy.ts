@@ -40,6 +40,8 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // plus fiscalisation retry. Dedicated whitelisted methods only.
         'colossal_stock.api.pos.',
         'colossal_stock.point_of_sale.fiscal.',
+        // Read-only stock reports: balance, ledger, valuation, movements, ageing.
+        'colossal_stock.api.reports.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

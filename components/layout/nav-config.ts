@@ -18,6 +18,7 @@ import {
   ShoppingCart,
   Factory,
   Store,
+  BarChart3,
   type LucideIcon,
 } from "lucide-react";
 
@@ -407,6 +408,7 @@ export const NAV: NavItem[] = [
   // appear here.)
   { label: "Sales", href: "/sales", icon: TrendingUp, requires: "HR_ADMIN" },
   { label: "Stock", href: "/stock", icon: Package, requires: "HR_ADMIN" },
+  { label: "Stock Reports", href: "/stock-reports", icon: BarChart3, requires: "HR_ADMIN" },
   { label: "Point of Sale", href: "/pos", icon: Store, requires: "HR_ADMIN" },
   { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },

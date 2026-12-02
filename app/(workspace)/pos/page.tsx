@@ -18,6 +18,8 @@ import {
   DoorClosed,
   RotateCcw,
   History,
+  UserRound,
+  UserPlus,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -99,6 +101,16 @@ type CartLine = {
 
 type PayLine = { mode: string; amount: number };
 
+type Customer = {
+  name: string;
+  customer_name: string;
+  phone?: string | null;
+  email?: string | null;
+  tin?: string | null;
+  loyalty_points?: number;
+  total_spent?: number;
+};
+
 type Receipt = {
   name: string;
   currency: string;
@@ -139,7 +151,7 @@ export default function PosPage() {
   const [taxRate, setTaxRate] = useState(0);
   const [discount, setDiscount] = useState(""); // whole-sale discount amount
   const [payments, setPayments] = useState<PayLine[]>([]);
-  const [customerName, setCustomerName] = useState("");
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [showCustomer, setShowCustomer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -311,7 +323,8 @@ export default function PosPage() {
         tax_rate: taxRate,
         currency,
         discount_amount: discountAmt || undefined,
-        customer_name: customerName.trim() || undefined,
+        customer: customer?.name || undefined,
+        customer_name: customer?.customer_name || undefined,
         payments: JSON.stringify(
           payments
             .filter((p) => (Number(p.amount) || 0) > 0)
@@ -332,7 +345,7 @@ export default function PosPage() {
       setCart([]);
       setPayments([]);
       setDiscount("");
-      setCustomerName("");
+      setCustomer(null);
       setShowCustomer(false);
       void loadProducts(warehouse, "");
       void refreshShift();
@@ -547,17 +560,23 @@ export default function PosPage() {
               </div>
             </div>
 
-            {!showCustomer ? (
-              <button type="button" onClick={() => setShowCustomer(true)} className="mt-2 text-xs text-primary hover:underline">
-                + Add customer
-              </button>
+            {customer ? (
+              <div className="mt-2 flex items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-sm">
+                <UserRound className="h-4 w-4 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">{customer.customer_name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {(customer.loyalty_points ?? 0).toLocaleString()} pts · spent {money(currency, customer.total_spent ?? 0)}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setCustomer(null)} className="grid h-6 w-6 place-items-center text-muted-foreground hover:text-destructive">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             ) : (
-              <Input
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Customer name (optional)"
-                className="mt-2 h-8"
-              />
+              <button type="button" onClick={() => setShowCustomer(true)} className="mt-2 flex items-center gap-1 text-xs text-primary hover:underline">
+                <UserRound className="h-3.5 w-3.5" /> Add customer
+              </button>
             )}
 
             {/* payment method chips — tap to add a tender line */}
@@ -638,6 +657,16 @@ export default function PosPage() {
         />
       )}
       {zReport && <ZReportModal summary={zReport} currency={currency} onClose={() => setZReport(null)} />}
+      {showCustomer && (
+        <CustomerPickerModal
+          currency={currency}
+          onCancel={() => setShowCustomer(false)}
+          onPick={(c) => {
+            setCustomer(c);
+            setShowCustomer(false);
+          }}
+        />
+      )}
       {showReceipts && (
         <ReceiptsModal
           currency={currency}
@@ -661,6 +690,130 @@ export default function PosPage() {
         />
       )}
     </div>
+  );
+}
+
+function CustomerPickerModal({
+  currency,
+  onPick,
+  onCancel,
+}: {
+  currency: string;
+  onPick: (c: Customer) => void;
+  onCancel: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({ customer_name: "", phone: "", tin: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await apiClient.apiCall<{ customers: Customer[] }>(
+          "colossal_stock.api.pos.customers",
+          { search: q || undefined, limit_page_length: 20 },
+        );
+        if (active) setResults(res.customers || []);
+      } catch {
+        if (active) setResults([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+
+  const create = async () => {
+    if (!form.customer_name.trim()) {
+      setErr("Enter a name.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const c = await apiClient.apiCall<Customer>("colossal_stock.api.pos.create_customer", {
+        customer_name: form.customer_name.trim(),
+        phone: form.phone.trim() || undefined,
+        tin: form.tin.trim() || undefined,
+      });
+      onPick(c);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't create the customer.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onCancel} title="Customer" icon={<UserRound className="h-6 w-6 text-primary" />}>
+      {creating ? (
+        <div className="mt-3 space-y-2">
+          <Input value={form.customer_name} onChange={(e) => setForm((f) => ({ ...f, customer_name: e.target.value }))} placeholder="Full name" autoFocus />
+          <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="Phone (optional)" />
+          <Input value={form.tin} onChange={(e) => setForm((f) => ({ ...f, tin: e.target.value }))} placeholder="Tax ID / TIN (optional)" />
+          {err && <p className="text-xs text-destructive">{err}</p>}
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setCreating(false)} disabled={busy}>
+              Back
+            </Button>
+            <Button className="flex-1" onClick={create} disabled={busy}>
+              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+              Save &amp; use
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="relative mt-3">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" className="pl-9" autoFocus />
+          </div>
+          <div className="mt-2 max-h-[45vh] overflow-y-auto">
+            {loading ? (
+              <div className="grid h-20 place-items-center text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin" />
+              </div>
+            ) : results.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">No matches.</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {results.map((c) => (
+                  <li key={c.name}>
+                    <button
+                      type="button"
+                      onClick={() => onPick(c)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm hover:border-primary"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">{c.customer_name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {c.phone || "no phone"} · {(c.loyalty_points ?? 0).toLocaleString()} pts
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {money(currency, c.total_spent ?? 0)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <Button variant="outline" className="mt-3 w-full" onClick={() => setCreating(true)}>
+            <UserPlus className="mr-1.5 h-4 w-4" />
+            New customer
+          </Button>
+        </>
+      )}
+    </Modal>
   );
 }
 

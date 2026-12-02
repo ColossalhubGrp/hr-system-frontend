@@ -20,6 +20,9 @@ import {
   History,
   UserRound,
   UserPlus,
+  Pause,
+  Layers,
+  Trash,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
@@ -163,6 +166,8 @@ export default function PosPage() {
   const [zReport, setZReport] = useState<ShiftSummary | null>(null);
   const [showReceipts, setShowReceipts] = useState(false);
   const [refundName, setRefundName] = useState<string | null>(null);
+  const [parkedCount, setParkedCount] = useState(0);
+  const [showParked, setShowParked] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const loadProducts = useCallback(async (wh: string, q: string) => {
@@ -250,6 +255,55 @@ export default function PosPage() {
       /* leave shift as-is */
     }
   }, []);
+
+  const refreshParked = useCallback(async () => {
+    try {
+      const res = await apiClient.apiCall<{ entries: unknown[] }>("colossal_stock.api.pos.held_carts", {});
+      setParkedCount(res.entries?.length ?? 0);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const parkCart = async () => {
+    setError(null);
+    if (cart.length === 0) return setError("Nothing to park.");
+    try {
+      await apiClient.apiCall("colossal_stock.api.pos.park_cart", {
+        warehouse,
+        customer_name: customer?.customer_name || undefined,
+        line_count: cart.length,
+        label: customer?.customer_name || `${cart.length} item${cart.length === 1 ? "" : "s"}`,
+        payload: JSON.stringify({ cart, discount, taxRate, customer }),
+      });
+      setCart([]);
+      setPayments([]);
+      setDiscount("");
+      setCustomer(null);
+      void refreshParked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't park the cart.");
+    }
+  };
+
+  useEffect(() => {
+    void refreshParked();
+  }, [refreshParked]);
+
+  const resumeCart = async (name: string) => {
+    const res = await apiClient.apiCall<{ payload: { cart: CartLine[]; discount: string; taxRate: number; customer: Customer | null } }>(
+      "colossal_stock.api.pos.resume_cart",
+      { name },
+    );
+    const p = res.payload || {};
+    setCart(p.cart || []);
+    setDiscount(p.discount ?? "");
+    if (typeof p.taxRate === "number") setTaxRate(p.taxRate);
+    setCustomer(p.customer ?? null);
+    setPayments([]);
+    setShowParked(false);
+    void refreshParked();
+  };
 
   const openTill = async (openingCash: number) => {
     const s = await apiClient.apiCall<Shift>("colossal_stock.api.pos.open_shift", {
@@ -379,6 +433,12 @@ export default function PosPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {parkedCount > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setShowParked(true)}>
+              <Layers className="mr-1.5 h-4 w-4" />
+              Parked · {parkedCount}
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setShowReceipts(true)}>
             <History className="mr-1.5 h-4 w-4" />
             Receipts
@@ -635,10 +695,15 @@ export default function PosPage() {
 
             {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
 
-            <Button className="mt-3 w-full" disabled={saving || cart.length === 0} onClick={checkout}>
-              {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
-              {outstanding > EPS ? `Complete · owes ${money(currency, outstanding)}` : `Complete sale · ${money(currency, grand)}`}
-            </Button>
+            <div className="mt-3 flex gap-2">
+              <Button variant="outline" disabled={saving || cart.length === 0} onClick={parkCart}>
+                <Pause className="h-4 w-4" />
+              </Button>
+              <Button className="flex-1" disabled={saving || cart.length === 0} onClick={checkout}>
+                {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
+                {outstanding > EPS ? `Complete · owes ${money(currency, outstanding)}` : `Complete sale · ${money(currency, grand)}`}
+              </Button>
+            </div>
           </div>
         </section>
       </div>
@@ -667,6 +732,13 @@ export default function PosPage() {
           }}
         />
       )}
+      {showParked && (
+        <HeldCartsModal
+          onClose={() => setShowParked(false)}
+          onResume={resumeCart}
+          onChanged={refreshParked}
+        />
+      )}
       {showReceipts && (
         <ReceiptsModal
           currency={currency}
@@ -690,6 +762,90 @@ export default function PosPage() {
         />
       )}
     </div>
+  );
+}
+
+function HeldCartsModal({
+  onResume,
+  onChanged,
+  onClose,
+}: {
+  onResume: (name: string) => Promise<void>;
+  onChanged: () => void;
+  onClose: () => void;
+}) {
+  const [entries, setEntries] = useState<
+    Array<{ name: string; label: string | null; customer_name: string | null; line_count: number; warehouse: string }>
+  >([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiClient.apiCall<{ entries: typeof entries }>("colossal_stock.api.pos.held_carts", {});
+      setEntries(res.entries || []);
+    } catch {
+      setEntries([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const del = async (name: string) => {
+    setBusy(name);
+    try {
+      await apiClient.apiCall("colossal_stock.api.pos.delete_held_cart", { name });
+      await load();
+      onChanged();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Parked sales" icon={<Layers className="h-6 w-6 text-primary" />}>
+      <div className="mt-3 max-h-[55vh] overflow-y-auto">
+        {loading ? (
+          <div className="grid h-20 place-items-center text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+        ) : entries.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No parked sales.</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {entries.map((e) => (
+              <li key={e.name} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">{e.label || "Parked sale"}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {e.line_count} item{e.line_count === 1 ? "" : "s"}
+                    {e.customer_name ? ` · ${e.customer_name}` : ""}
+                  </p>
+                </div>
+                <Button size="sm" disabled={busy === e.name} onClick={() => void onResume(e.name)}>
+                  Resume
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => void del(e.name)}
+                  disabled={busy === e.name}
+                  className="grid h-7 w-7 shrink-0 place-items-center text-muted-foreground hover:text-destructive"
+                >
+                  <Trash className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Button variant="outline" className="mt-3 w-full" onClick={onClose}>
+        Close
+      </Button>
+    </Modal>
   );
 }
 

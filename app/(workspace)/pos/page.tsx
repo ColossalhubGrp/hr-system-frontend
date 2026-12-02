@@ -72,6 +72,9 @@ type Boot = {
   receipt_footer: string | null;
   fiscalisation_enabled: boolean;
   require_shift: boolean;
+  loyalty_enabled: boolean;
+  loyalty_earn_rate: number;
+  loyalty_redeem_value: number;
   shift: Shift | null;
   warehouses: Array<{ name: string; warehouse_name: string }>;
 };
@@ -128,6 +131,11 @@ type Receipt = {
   }>;
   net_total: number;
   discount_amount: number;
+  coupon_code?: string | null;
+  coupon_discount?: number;
+  redeem_value?: number;
+  total_discount?: number;
+  points_earned?: number;
   taxable_total: number;
   tax_amount: number;
   grand_total: number;
@@ -153,6 +161,8 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [taxRate, setTaxRate] = useState(0);
   const [discount, setDiscount] = useState(""); // whole-sale discount amount
+  const [coupon, setCoupon] = useState<{ code: string; type: string; value: number } | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState("");
   const [payments, setPayments] = useState<PayLine[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [showCustomer, setShowCustomer] = useState(false);
@@ -204,8 +214,17 @@ export default function PosPage() {
   }, [loadProducts]);
 
   const currency = boot?.currency ?? "US$";
+  const loyaltyEnabled = boot?.loyalty_enabled ?? false;
+  const redeemRate = boot?.loyalty_redeem_value ?? 0;
   const net = useMemo(() => cart.reduce((s, l) => s + l.qty * l.rate, 0), [cart]);
-  const discountAmt = useMemo(() => Math.max(0, Math.min(Number(discount) || 0, net)), [discount, net]);
+  const manualDiscount = Math.max(0, Number(discount) || 0);
+  const couponDiscount = useMemo(() => {
+    if (!coupon) return 0;
+    const d = coupon.type === "Percentage" ? (net * coupon.value) / 100 : coupon.value;
+    return Math.max(0, d);
+  }, [coupon, net]);
+  const redeemValue = Math.max(0, (Number(redeemPoints) || 0) * redeemRate);
+  const discountAmt = Math.min(net, manualDiscount + couponDiscount + redeemValue);
   const taxable = net - discountAmt;
   const tax = useMemo(() => (taxable * taxRate) / 100, [taxable, taxRate]);
   const grand = taxable + tax;
@@ -376,7 +395,9 @@ export default function PosPage() {
         warehouse,
         tax_rate: taxRate,
         currency,
-        discount_amount: discountAmt || undefined,
+        discount_amount: manualDiscount || undefined,
+        coupon_code: coupon?.code || undefined,
+        redeem_points: Number(redeemPoints) || undefined,
         customer: customer?.name || undefined,
         customer_name: customer?.customer_name || undefined,
         payments: JSON.stringify(
@@ -399,6 +420,8 @@ export default function PosPage() {
       setCart([]);
       setPayments([]);
       setDiscount("");
+      setCoupon(null);
+      setRedeemPoints("");
       setCustomer(null);
       setShowCustomer(false);
       void loadProducts(warehouse, "");
@@ -600,8 +623,40 @@ export default function PosPage() {
                     className="h-6 w-16 rounded border bg-background px-1 text-right text-xs tabular-nums"
                   />
                 </span>
-                <span className="tabular-nums text-muted-foreground">−{money(currency, discountAmt)}</span>
+                <span className="tabular-nums text-muted-foreground">−{money(currency, manualDiscount)}</span>
               </div>
+
+              {coupon ? (
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="flex items-center gap-1">
+                    Coupon {coupon.code}
+                    <button type="button" onClick={() => setCoupon(null)} className="text-destructive hover:underline">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                  <span className="tabular-nums">−{money(currency, couponDiscount)}</span>
+                </div>
+              ) : (
+                <CouponField net={net} onApply={setCoupon} />
+              )}
+
+              {loyaltyEnabled && customer && (
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1 text-muted-foreground">
+                    Redeem pts
+                    <input
+                      value={redeemPoints}
+                      onChange={(e) => setRedeemPoints(e.target.value)}
+                      inputMode="numeric"
+                      placeholder="0"
+                      className="h-6 w-16 rounded border bg-background px-1 text-right text-xs tabular-nums"
+                    />
+                    <span className="text-[10px]">/{(customer.loyalty_points ?? 0).toLocaleString()}</span>
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">−{money(currency, redeemValue)}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 text-muted-foreground">
                   Tax
@@ -1619,8 +1674,8 @@ function ReceiptModal({
         </div>
         <div className="mt-3 space-y-1 text-sm">
           <Row label="Net" value={money(receipt.currency, receipt.net_total)} />
-          {receipt.discount_amount > EPS && (
-            <Row label="Discount" value={`−${money(receipt.currency, receipt.discount_amount)}`} />
+          {(receipt.total_discount ?? receipt.discount_amount) > EPS && (
+            <Row label="Discount" value={`−${money(receipt.currency, receipt.total_discount ?? receipt.discount_amount)}`} />
           )}
           <Row label="Tax" value={money(receipt.currency, receipt.tax_amount)} />
           <div className="flex justify-between font-semibold">
@@ -1633,6 +1688,9 @@ function ReceiptModal({
           {receipt.change_amount > EPS && <Row label="Change" value={money(receipt.currency, receipt.change_amount)} />}
           {receipt.outstanding_amount > EPS && (
             <Row label="Still owing" value={money(receipt.currency, receipt.outstanding_amount)} />
+          )}
+          {(receipt.points_earned ?? 0) > 0 && (
+            <Row label="Points earned" value={`+${(receipt.points_earned ?? 0).toLocaleString()}`} />
           )}
         </div>
         <div className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
@@ -1650,6 +1708,65 @@ function ReceiptModal({
           New sale
         </Button>
       </div>
+    </div>
+  );
+}
+
+function CouponField({
+  net,
+  onApply,
+}: {
+  net: number;
+  onApply: (c: { code: string; type: string; value: number }) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const apply = async () => {
+    if (!code.trim()) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await apiClient.apiCall<{ coupon_code: string; discount_type: string; discount_value: number }>(
+        "colossal_stock.api.pos.validate_coupon",
+        { code: code.trim(), net_total: net },
+      );
+      onApply({ code: r.coupon_code, type: r.discount_type, value: r.discount_value });
+      setCode("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Invalid coupon.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div>
+      <div className="flex items-center gap-1.5">
+        <input
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setErr(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void apply();
+            }
+          }}
+          placeholder="Coupon code"
+          className="h-7 flex-1 rounded border bg-background px-2 text-xs"
+        />
+        <button
+          type="button"
+          onClick={() => void apply()}
+          disabled={busy || !code.trim()}
+          className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/70 disabled:opacity-50"
+        >
+          {busy ? "…" : "Apply"}
+        </button>
+      </div>
+      {err && <p className="mt-0.5 text-[11px] text-destructive">{err}</p>}
     </div>
   );
 }

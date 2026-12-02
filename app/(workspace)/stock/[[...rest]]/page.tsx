@@ -16,6 +16,7 @@ import {
   PowerOff,
   Tags,
   Trash2,
+  Layers3,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
@@ -35,6 +36,8 @@ type Item = {
   on_hand: number;
   has_batch_no: 0 | 1;
   has_serial_no: 0 | 1;
+  has_variants: 0 | 1;
+  variant_of: string | null;
 };
 
 type Warehouse = { name: string; warehouse_name: string; company?: string };
@@ -57,7 +60,7 @@ type ItemGroup = {
   parent_item_group: string | null;
 };
 
-type Panel = "none" | "add" | "move" | "count" | "warehouses" | "groups";
+type Panel = "none" | "add" | "move" | "count" | "warehouses" | "groups" | "variants";
 
 /**
  * Inventory — items with live on-hand (Layer 2 stock ledger). Receive,
@@ -172,6 +175,13 @@ export default function InventoryPage() {
             Groups
           </Button>
           <Button
+            variant={panel === "variants" ? "secondary" : "outline"}
+            onClick={() => setPanel((p) => (p === "variants" ? "none" : "variants"))}
+          >
+            <Layers3 className="mr-1.5 h-4 w-4" />
+            Variants
+          </Button>
+          <Button
             variant={panel === "count" ? "secondary" : "outline"}
             onClick={() => setPanel((p) => (p === "count" ? "none" : "count"))}
           >
@@ -203,6 +213,8 @@ export default function InventoryPage() {
       {panel === "groups" && (
         <MasterManager config={ITEM_GROUP_MASTER} onChanged={loadItemGroups} />
       )}
+
+      {panel === "variants" && <VariantsPanel items={items} onChanged={() => refresh(search)} />}
 
       {panel === "add" && (
         <AddItemForm
@@ -1150,6 +1162,7 @@ function AddItemForm({
   const [extraUoms, setExtraUoms] = useState<Array<{ uom: string; factor: string }>>([]);
   const [batchTracked, setBatchTracked] = useState(false);
   const [serialTracked, setSerialTracked] = useState(false);
+  const [isTemplate, setIsTemplate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1182,6 +1195,7 @@ function AddItemForm({
         barcode: barcode.trim() || undefined,
         has_batch_no: batchTracked ? 1 : 0,
         has_serial_no: serialTracked ? 1 : 0,
+        has_variants: isTemplate ? 1 : 0,
         uoms: cleanUoms.length ? JSON.stringify(cleanUoms) : undefined,
       });
       onCreated();
@@ -1290,6 +1304,12 @@ function AddItemForm({
           label="Serial-tracked"
           hint="Track each unit by serial number"
         />
+        <Toggle
+          checked={isTemplate}
+          onChange={setIsTemplate}
+          label="Template (has variants)"
+          hint="A parent you generate per-colour/size items from, in the Variants panel"
+        />
       </div>
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       <div className="mt-3 flex justify-end">
@@ -1299,6 +1319,177 @@ function AddItemForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+type Attribute = { name: string; attribute_name: string; values: string[] };
+type Variant = { name: string; item_code: string; item_name: string; attributes: Array<{ attribute: string; attribute_value: string }> };
+
+function VariantsPanel({ items, onChanged }: { items: Item[]; onChanged: () => void }) {
+  const templates = items.filter((i) => i.has_variants === 1);
+  const [attrs, setAttrs] = useState<Attribute[]>([]);
+  const [template, setTemplate] = useState("");
+  const [picked, setPicked] = useState<Record<string, Set<string>>>({});
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // new attribute
+  const [newAttr, setNewAttr] = useState("");
+  const [newVals, setNewVals] = useState("");
+
+  const loadAttrs = useCallback(async () => {
+    try {
+      const r = await apiClient.apiCall<{ attributes: Attribute[] }>("colossal_stock.api.items.list_item_attributes", {});
+      setAttrs(r.attributes || []);
+    } catch {
+      setAttrs([]);
+    }
+  }, []);
+  const loadVariants = useCallback(async (t: string) => {
+    if (!t) return setVariants([]);
+    try {
+      const r = await apiClient.apiCall<{ variants: Variant[] }>("colossal_stock.api.items.list_variants", { template: t });
+      setVariants(r.variants || []);
+    } catch {
+      setVariants([]);
+    }
+  }, []);
+  useEffect(() => {
+    void loadAttrs();
+  }, [loadAttrs]);
+  useEffect(() => {
+    void loadVariants(template);
+    setPicked({});
+  }, [template, loadVariants]);
+
+  const toggleVal = (attr: string, val: string) =>
+    setPicked((p) => {
+      const set = new Set(p[attr] ?? []);
+      if (set.has(val)) set.delete(val);
+      else set.add(val);
+      return { ...p, [attr]: set };
+    });
+
+  const chosenSets = Object.values(picked).filter((s) => s.size > 0);
+  const combos = chosenSets.length === 0 ? 0 : chosenSets.reduce((acc, s) => acc * s.size, 1);
+
+  const saveAttr = async () => {
+    const vals = newVals.split(",").map((v) => v.trim()).filter(Boolean);
+    if (!newAttr.trim() || vals.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.items.save_item_attribute", { attribute_name: newAttr.trim(), values: JSON.stringify(vals) });
+      setNewAttr("");
+      setNewVals("");
+      void loadAttrs();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the attribute.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const generate = async () => {
+    if (!template) return setError("Pick a template item.");
+    const selections = Object.entries(picked)
+      .filter(([, s]) => s.size > 0)
+      .map(([attribute, s]) => ({ attribute, values: Array.from(s) }));
+    if (selections.length === 0) return setError("Pick at least one attribute value.");
+    setBusy(true);
+    setError(null);
+    setMsg(null);
+    try {
+      const r = await apiClient.apiCall<{ count: number; skipped: string[] }>("colossal_stock.api.items.generate_variants", {
+        template,
+        selections: JSON.stringify(selections),
+      });
+      setMsg(`Created ${r.count} variant(s)${r.skipped.length ? `, ${r.skipped.length} already existed` : ""}.`);
+      void loadVariants(template);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't generate variants.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-xl border bg-card p-4">
+        <h2 className="mb-1 text-sm font-semibold text-foreground">Attributes</h2>
+        <p className="mb-3 text-xs text-muted-foreground">The dimensions variants vary by — e.g. Colour: Red, Blue.</p>
+        <div className="flex flex-col gap-2">
+          {attrs.map((a) => (
+            <div key={a.name} className="rounded-lg border p-2 text-sm">
+              <span className="font-medium text-foreground">{a.attribute_name}</span>
+              <span className="ml-2 text-muted-foreground">{a.values.join(", ")}</span>
+            </div>
+          ))}
+          {attrs.length === 0 && <p className="text-xs text-muted-foreground">No attributes yet.</p>}
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <Input value={newAttr} onChange={(e) => setNewAttr(e.target.value)} placeholder="Attribute, e.g. Colour" className="w-40" />
+          <Input value={newVals} onChange={(e) => setNewVals(e.target.value)} placeholder="Values, comma-separated" className="flex-1" />
+          <Button variant="outline" size="sm" onClick={saveAttr} disabled={busy || !newAttr.trim()}>Save attribute</Button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-4">
+        <h2 className="mb-1 text-sm font-semibold text-foreground">Generate variants</h2>
+        <p className="mb-3 text-xs text-muted-foreground">Pick a template item, choose the values, and create one item per combination.</p>
+        <select value={template} onChange={(e) => setTemplate(e.target.value)} className="mb-3 h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+          <option value="">Choose a template item…</option>
+          {templates.map((t) => (
+            <option key={t.name} value={t.name}>{t.item_code} — {t.item_name}</option>
+          ))}
+        </select>
+        {templates.length === 0 && <p className="mb-3 text-xs text-amber-600">No template items yet — create one with &quot;Template (has variants)&quot; ticked.</p>}
+        {template && (
+          <div className="flex flex-col gap-3">
+            {attrs.map((a) => (
+              <div key={a.name}>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">{a.attribute_name}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {a.values.map((v) => {
+                    const on = picked[a.attribute_name]?.has(v);
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => toggleVal(a.attribute_name, v)}
+                        className={`rounded-md border px-2 py-1 text-xs transition ${on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:border-primary"}`}
+                      >
+                        {v}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center gap-3">
+              <Button onClick={generate} disabled={busy || combos === 0}>
+                {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Layers3 className="mr-1.5 h-4 w-4" />}
+                Generate {combos > 0 ? `${combos} ` : ""}variant{combos === 1 ? "" : "s"}
+              </Button>
+              {msg && <p className="text-xs text-emerald-600">{msg}</p>}
+              {error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+            {variants.length > 0 && (
+              <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border">
+                {variants.map((v) => (
+                  <div key={v.name} className="flex items-center justify-between border-b px-3 py-1.5 text-sm last:border-0">
+                    <span className="font-medium text-foreground">{v.item_code}</span>
+                    <span className="text-xs text-muted-foreground">{v.attributes.map((x) => x.attribute_value).join(" · ")}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

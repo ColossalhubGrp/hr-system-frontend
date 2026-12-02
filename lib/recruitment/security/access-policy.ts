@@ -50,6 +50,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Warehouse operations (Layer 12): repack, landed cost, quality
         // inspection, putaway rules + suggestions. Dedicated methods only.
         'colossal_stock.api.operations.',
+        // Stock settings (Layer 13): costing method, negative-stock, perpetual
+        // inventory accounts + auto account setup. Dedicated methods only.
+        'colossal_stock.api.settings.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

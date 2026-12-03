@@ -53,6 +53,10 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Stock settings (Layer 13): costing method, negative-stock, perpetual
         // inventory accounts + auto account setup. Dedicated methods only.
         'colossal_stock.api.settings.',
+        // Blog — in-app reading + author management (list, edit, save, publish,
+        // schedule, categories). Public reads use a separate guest path and
+        // never touch this bucket. Dedicated whitelisted methods only.
+        'recruitment_app.api.blog.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

@@ -16,6 +16,7 @@ import {
   Package,
   ShoppingCart,
   Factory,
+  Newspaper,
   type LucideIcon,
 } from "lucide-react";
 
@@ -86,6 +87,7 @@ export const GROUP_BY_ITEM: Record<string, NavGroupId> = {
   "Home": "workspace",
   "My Workspace": "workspace",
   "My Team": "workspace",
+  "Blog": "workspace",
 
   "Employee": "people",
   "People": "people",
@@ -122,6 +124,11 @@ export const NAV: NavItem[] = [
 
   // Every signed-in employee gets a self-service hub at /me.
   { label: "My Workspace", href: "/me", icon: CircleUser },
+
+  // Blog — news, guides and training. HR staff read here; HR admins also
+  // write, schedule and publish (the manage UI is gated inside the page).
+  // The public marketing blog lives outside the app at /blog.
+  { label: "Blog", href: "/newsroom", icon: Newspaper, requires: "HR_ANY" },
 
   // Employee records are the FREE product; People (below) is the
   // subscription HR module. They stay separate entries so a customer

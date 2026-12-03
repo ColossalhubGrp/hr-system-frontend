@@ -42,6 +42,10 @@ const PUBLIC_PATHS = [
   // allow_guest=True method, so both must bypass the login gate.
   "/verify-receipt",
   "/api/verify-receipt",
+  // Public marketing + training blog. The /blog pages are server-rendered
+  // for anonymous visitors (SEO), reading only Published + Public posts
+  // straight from the canonical backend, so they must bypass the login gate.
+  "/blog",
   // Uptime probe — must answer without a session.
   "/api/health",
 ];

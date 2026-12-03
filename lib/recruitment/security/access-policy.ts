@@ -53,13 +53,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Stock settings (Layer 13): costing method, negative-stock, perpetual
         // inventory accounts + auto account setup. Dedicated methods only.
         'colossal_stock.api.settings.',
-        // Blog — in-app reading + author management (list, edit, save, publish,
-        // schedule, categories). Public reads use a separate guest path and
-        // never touch this bucket. Dedicated whitelisted methods only.
-        'recruitment_app.api.blog.',
-        // Marketing team — AI-generated daily posts, approval queue, publish-to-
-        // blog, settings. HR-admin gated server-side too. Dedicated methods only.
-        'recruitment_app.api.marketing.',
+        // Blog + marketing moved to the vendor admin console
+        // (admin.colossalhub.com) against the control-plane site — the tenant
+        // app no longer calls recruitment_app.api.blog/marketing.
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

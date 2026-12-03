@@ -16,8 +16,6 @@ import {
   Package,
   ShoppingCart,
   Factory,
-  Newspaper,
-  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 
@@ -88,8 +86,6 @@ export const GROUP_BY_ITEM: Record<string, NavGroupId> = {
   "Home": "workspace",
   "My Workspace": "workspace",
   "My Team": "workspace",
-  "Blog": "workspace",
-  "Marketing": "workspace",
 
   "Employee": "people",
   "People": "people",
@@ -127,15 +123,10 @@ export const NAV: NavItem[] = [
   // Every signed-in employee gets a self-service hub at /me.
   { label: "My Workspace", href: "/me", icon: CircleUser },
 
-  // Blog — news, guides and training. HR staff read here; HR admins also
-  // write, schedule and publish (the manage UI is gated inside the page).
-  // The public marketing blog lives outside the app at /blog.
-  { label: "Blog", href: "/newsroom", icon: Newspaper, requires: "HR_ANY" },
-
-  // Marketing team — AI-drafted daily social posts in an approval queue.
-  // HR-admin only (drafting, approving and publishing); gated inside the page
-  // too. The manage UI lives at /marketing.
-  { label: "Marketing", href: "/marketing", icon: Megaphone, requires: "HR_ADMIN" },
+  // Blog authoring and the AI marketing team are VENDOR-only surfaces (they
+  // market/train Colossal Hub's own customers), so they live in the separate
+  // admin console at admin.colossalhub.com — never in the tenant app. The
+  // public blog readers see is on the marketing site at colossalhub.com/blog.
 
   // Employee records are the FREE product; People (below) is the
   // subscription HR module. They stay separate entries so a customer

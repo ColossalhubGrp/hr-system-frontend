@@ -16,7 +16,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
-import { getMyAccess } from "@/lib/frappe/roles";
+import { fetchIsBlogAuthor } from "@/lib/blog/access";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { SegmentedTabs, ProductThumb } from "@/components/stock/ui";
@@ -67,9 +67,9 @@ export default function BlogWorkspacePage() {
   }, []);
 
   useEffect(() => {
-    void getMyAccess().then((a) => {
-      setIsAuthor(a.isHrAdmin);
-      void load(a.isHrAdmin, "all");
+    void fetchIsBlogAuthor().then((author) => {
+      setIsAuthor(author);
+      void load(author, "all");
     });
   }, [load]);
 

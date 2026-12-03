@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, Clock, Loader2, Globe, Lock, Pencil } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
-import { getMyAccess } from "@/lib/frappe/roles";
+import { fetchIsBlogAuthor } from "@/lib/blog/access";
 import { PostContent } from "@/components/blog/post-content";
 import { TagRow } from "@/components/blog/post-card";
 import { proseDate, readingLabel } from "@/lib/blog/format";
@@ -22,7 +22,7 @@ export default function InAppPostView() {
   const [isAuthor, setIsAuthor] = useState(false);
 
   useEffect(() => {
-    void getMyAccess().then((a) => setIsAuthor(a.isHrAdmin));
+    void fetchIsBlogAuthor().then(setIsAuthor);
   }, []);
 
   useEffect(() => {

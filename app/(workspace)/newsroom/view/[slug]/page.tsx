@@ -38,7 +38,7 @@ export default function InAppPostView() {
   if (loading) {
     return (
       <div className="grid min-h-[50vh] place-items-center">
-        <Loader2 className="h-6 w-6 animate-spin text-ink-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -46,7 +46,7 @@ export default function InAppPostView() {
   if (notFound || !post) {
     return (
       <div className="flex flex-col items-center gap-3 p-12 text-center">
-        <p className="text-base font-medium text-ink-800">We couldn’t find that post</p>
+        <p className="text-base font-medium text-foreground">We couldn’t find that post</p>
         <Link href="/newsroom">
           <Button variant="outline">
             <ArrowLeft className="mr-1.5 h-4 w-4" />
@@ -66,7 +66,7 @@ export default function InAppPostView() {
         <div className="flex items-center justify-between">
           <Link
             href="/newsroom"
-            className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-ash-500 transition hover:text-ink-800 focus-ring rounded-lg"
+            className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-ring rounded-lg"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to the blog
@@ -84,21 +84,21 @@ export default function InAppPostView() {
         <header className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             {post.category_name && (
-              <span className="rounded-chip bg-mint-50 px-3 py-1 text-xs font-semibold text-green-700">
+              <span className="rounded-chip bg-green-500/10 px-3 py-1 text-xs font-semibold text-green-700 dark:text-green-300">
                 {post.category_name}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 text-xs text-ash-500">
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               {post.visibility === "Public" ? <Globe className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
               {post.visibility === "Public" ? "Public" : "Internal — staff only"}
             </span>
           </div>
-          <h1 className="text-3xl font-bold leading-tight tracking-tight text-ink-900 text-balance">
+          <h1 className="text-3xl font-bold leading-tight tracking-tight text-foreground text-balance">
             {post.title}
           </h1>
-          {post.excerpt && <p className="text-lg text-ash-600">{post.excerpt}</p>}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ash-500">
-            {post.author_name && <span className="font-medium text-ink-700">{post.author_name}</span>}
+          {post.excerpt && <p className="text-lg text-muted-foreground">{post.excerpt}</p>}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            {post.author_name && <span className="font-medium text-foreground">{post.author_name}</span>}
             {date && (
               <span className="inline-flex items-center gap-1.5">
                 <CalendarDays className="h-4 w-4" />

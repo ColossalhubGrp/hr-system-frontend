@@ -45,7 +45,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
     <article className="mx-auto flex max-w-3xl flex-col gap-6">
       <Link
         href="/blog"
-        className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-ash-500 transition hover:text-ink-800 focus-ring rounded-lg"
+        className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-ring rounded-lg"
       >
         <ArrowLeft className="h-4 w-4" />
         All posts
@@ -55,17 +55,17 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
         {post.category_name && (
           <Link
             href={`/blog?category=${post.category_slug}`}
-            className="w-fit rounded-chip bg-mint-50 px-3 py-1 text-xs font-semibold text-green-700 transition hover:bg-mint-100"
+            className="w-fit rounded-chip bg-green-500/10 px-3 py-1 text-xs font-semibold text-green-700 transition hover:bg-green-500/20 dark:text-green-300"
           >
             {post.category_name}
           </Link>
         )}
-        <h1 className="text-3xl font-bold leading-tight tracking-tight text-ink-900 text-balance sm:text-4xl">
+        <h1 className="text-3xl font-bold leading-tight tracking-tight text-foreground text-balance sm:text-4xl">
           {post.title}
         </h1>
-        {post.excerpt && <p className="text-lg text-ash-600">{post.excerpt}</p>}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ash-500">
-          {post.author_name && <span className="font-medium text-ink-700">{post.author_name}</span>}
+        {post.excerpt && <p className="text-lg text-muted-foreground">{post.excerpt}</p>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {post.author_name && <span className="font-medium text-foreground">{post.author_name}</span>}
           {date && (
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays className="h-4 w-4" />

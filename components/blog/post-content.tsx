@@ -9,13 +9,13 @@ export function PostContent({ html, className }: { html: string | null | undefin
   return (
     <div
       className={cn(
-        "prose max-w-none",
-        "prose-headings:font-semibold prose-headings:text-ink-900 prose-headings:tracking-tight",
-        "prose-p:text-ash-700 prose-li:text-ash-700 prose-strong:text-ink-900",
-        "prose-a:text-green-700 prose-a:font-medium hover:prose-a:text-green-800",
+        // `dark:prose-invert` flips headings/body/code/quotes for dark mode.
+        "prose dark:prose-invert max-w-none",
+        "prose-headings:font-semibold prose-headings:tracking-tight",
+        "prose-a:text-green-600 dark:prose-a:text-green-400 prose-a:font-medium",
         "prose-img:rounded-2xl prose-img:border prose-img:border-border prose-img:shadow-sm",
-        "prose-blockquote:border-l-mint-400 prose-blockquote:text-ash-600 prose-blockquote:not-italic",
-        "prose-code:text-ink-800 prose-pre:rounded-xl prose-pre:bg-ink-900",
+        "prose-blockquote:border-l-mint-400 prose-blockquote:not-italic",
+        "prose-pre:rounded-xl",
         className,
       )}
       dangerouslySetInnerHTML={{ __html: html || "" }}

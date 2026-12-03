@@ -92,7 +92,7 @@ export default function BlogWorkspacePage() {
   if (isAuthor === null) {
     return (
       <div className="grid min-h-[50vh] place-items-center">
-        <Loader2 className="h-6 w-6 animate-spin text-ink-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -138,13 +138,13 @@ export default function BlogWorkspacePage() {
 
       {loading ? (
         <div className="grid min-h-[30vh] place-items-center">
-          <Loader2 className="h-6 w-6 animate-spin text-ink-400" />
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : posts.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center">
-          <Newspaper className="mx-auto h-8 w-8 text-ash-300" />
-          <p className="mt-2 text-sm font-medium text-ink-800">No posts yet</p>
-          <p className="mt-1 text-sm text-ash-500">
+          <Newspaper className="mx-auto h-8 w-8 text-muted-foreground" />
+          <p className="mt-2 text-sm font-medium text-foreground">No posts yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">
             {isAuthor ? "Write your first post to get started." : "Check back soon."}
           </p>
         </div>
@@ -167,7 +167,7 @@ export default function BlogWorkspacePage() {
                     <div className="flex items-center gap-3">
                       <ProductThumb src={p.cover_image} name={p.title} size="sm" />
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-ink-900">{p.title}</p>
+                        <p className="truncate font-medium text-foreground">{p.title}</p>
                         <p className="truncate text-xs text-muted-foreground">
                           {p.category_name || "Uncategorised"}
                           {p.reading_minutes ? ` · ${p.reading_minutes} min` : ""}
@@ -184,14 +184,14 @@ export default function BlogWorkspacePage() {
                     <div className="flex items-center justify-end gap-1">
                       <Link
                         href={`/newsroom/view/${p.slug}`}
-                        className="grid h-8 w-8 place-items-center rounded-lg text-ash-500 transition hover:bg-muted hover:text-ink-800 focus-ring"
+                        className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-ring"
                         title="Preview"
                       >
                         <Eye className="h-4 w-4" />
                       </Link>
                       <Link
                         href={`/newsroom/compose?id=${encodeURIComponent(p.name)}`}
-                        className="grid h-8 w-8 place-items-center rounded-lg text-ash-500 transition hover:bg-muted hover:text-ink-800 focus-ring"
+                        className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-ring"
                         title="Edit"
                       >
                         <Pencil className="h-4 w-4" />
@@ -199,7 +199,7 @@ export default function BlogWorkspacePage() {
                       <button
                         type="button"
                         onClick={() => setToDelete(p)}
-                        className="grid h-8 w-8 place-items-center rounded-lg text-ash-500 transition hover:bg-red-50 hover:text-red-600 focus-ring"
+                        className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-red-50 hover:text-red-600 focus-ring"
                         title="Delete"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -246,7 +246,7 @@ function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     Published: "bg-green-50 text-green-700 ring-green-200",
     Scheduled: "bg-amber-50 text-amber-700 ring-amber-200",
-    Draft: "bg-ash-100 text-ash-600 ring-ash-200",
+    Draft: "bg-ash-100 text-muted-foreground ring-ash-200",
   };
   return (
     <span className={cn("inline-flex rounded-chip px-2 py-0.5 text-xs font-medium ring-1 ring-inset", map[status] || map.Draft)}>
@@ -258,7 +258,7 @@ function StatusBadge({ status }: { status: string }) {
 function VisibilityBadge({ visibility }: { visibility: string }) {
   const isPublic = visibility === "Public";
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-ash-500">
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       {isPublic ? <Globe className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
       {isPublic ? "Public" : "Internal"}
     </span>

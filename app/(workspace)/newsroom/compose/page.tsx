@@ -150,7 +150,7 @@ function ComposeInner() {
   if (loading) {
     return (
       <div className="grid min-h-[60vh] place-items-center">
-        <Loader2 className="h-6 w-6 animate-spin text-ink-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -163,7 +163,7 @@ function ComposeInner() {
       <div className="flex items-center justify-between gap-3">
         <Link
           href="/newsroom"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-ash-500 transition hover:text-ink-800 focus-ring rounded-lg"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-ring rounded-lg"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to posts
@@ -185,14 +185,14 @@ function ComposeInner() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Post title"
-            className="w-full bg-transparent text-3xl font-bold tracking-tight text-ink-900 placeholder:text-ash-300 focus:outline-none"
+            className="w-full bg-transparent text-3xl font-bold tracking-tight text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           <textarea
             value={excerpt}
             onChange={(e) => setExcerpt(e.target.value)}
             placeholder="A short summary shown on cards and in search results (optional)."
             rows={2}
-            className="w-full resize-none rounded-xl border border-border bg-card px-3 py-2 text-sm text-ash-700 placeholder:text-ash-400 focus-ring"
+            className="w-full resize-none rounded-xl border border-border bg-card px-3 py-2 text-sm text-muted-foreground placeholder:text-muted-foreground focus-ring"
           />
           <PostEditor value={content} onChange={setContent} />
         </div>
@@ -213,7 +213,7 @@ function ComposeInner() {
                   type="datetime-local"
                   value={scheduledFor}
                   onChange={(e) => setScheduledFor(e.target.value)}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-900 focus-ring"
+                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus-ring"
                 />
               )}
             </div>
@@ -230,7 +230,7 @@ function ComposeInner() {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-ink-900 focus-ring"
+              className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus-ring"
             >
               <option value="">Uncategorised</option>
               {categories.map((c) => (
@@ -267,7 +267,7 @@ function ComposeInner() {
               onChange={(e) => setTags(e.target.value)}
               placeholder="onboarding, payroll, tips"
             />
-            <p className="mt-1.5 text-[11px] text-ash-500">Separate tags with commas.</p>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">Separate tags with commas.</p>
           </Panel>
 
           <Panel title="Search preview">
@@ -276,7 +276,7 @@ function ComposeInner() {
               onChange={(e) => setMetaDescription(e.target.value)}
               placeholder="How this post reads in search results (defaults to the summary)."
               rows={3}
-              className="w-full resize-none rounded-lg border border-border bg-card px-3 py-2 text-sm text-ash-700 placeholder:text-ash-400 focus-ring"
+              className="w-full resize-none rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground placeholder:text-muted-foreground focus-ring"
             />
           </Panel>
         </aside>
@@ -313,15 +313,15 @@ function WhenOption({
       onClick={onClick}
       className={cn(
         "flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition focus-ring",
-        active ? "border-ink-300 bg-ink-50/60 ring-1 ring-ink-200" : "border-border bg-card hover:bg-muted/50",
+        active ? "border-primary/50 bg-primary/10 ring-1 ring-primary/30" : "border-border bg-card hover:bg-muted/50",
       )}
     >
-      <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", active ? "bg-ink-800 text-white" : "bg-muted text-ash-500")}>
+      <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", active ? "bg-ink-800 text-white" : "bg-muted text-muted-foreground")}>
         <Icon className="h-4 w-4" />
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-ink-900">{label}</span>
-        <span className="block text-xs text-ash-500">{hint}</span>
+        <span className="block text-sm font-medium text-foreground">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
       </span>
     </button>
   );
@@ -346,12 +346,12 @@ function VisibilityOption({
       onClick={onClick}
       className={cn(
         "flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition focus-ring",
-        active ? "border-ink-300 bg-ink-50/60 ring-1 ring-ink-200" : "border-border bg-card hover:bg-muted/50",
+        active ? "border-primary/50 bg-primary/10 ring-1 ring-primary/30" : "border-border bg-card hover:bg-muted/50",
       )}
     >
-      <Icon className={cn("h-4 w-4", active ? "text-ink-800" : "text-ash-500")} />
-      <span className="text-sm font-medium text-ink-900">{label}</span>
-      <span className="text-[11px] text-ash-500">{hint}</span>
+      <Icon className={cn("h-4 w-4", active ? "text-foreground" : "text-muted-foreground")} />
+      <span className="text-sm font-medium text-foreground">{label}</span>
+      <span className="text-[11px] text-muted-foreground">{hint}</span>
     </button>
   );
 }
@@ -377,12 +377,12 @@ function CoverField({ value, onChange, title }: { value: string; onChange: (v: s
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-dashed border-border bg-ink-50/40 transition hover:border-ink-300 focus-ring"
+        className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-dashed border-border bg-muted/40 transition hover:border-muted-foreground/40 focus-ring"
       >
         {value ? (
           <ProductThumb src={value} name={title} size="xl" rounded="rounded-xl" />
         ) : (
-          <span className="grid h-full w-full place-items-center text-ash-400">
+          <span className="grid h-full w-full place-items-center text-muted-foreground">
             <ImageIcon className="h-7 w-7" />
           </span>
         )}
@@ -406,7 +406,7 @@ function CoverField({ value, onChange, title }: { value: string; onChange: (v: s
           <button
             type="button"
             onClick={() => onChange("")}
-            className="inline-flex h-8 items-center gap-1.5 rounded-chip border border-border bg-card px-2.5 text-xs font-medium text-ash-700 transition hover:bg-muted focus-ring"
+            className="inline-flex h-8 items-center gap-1.5 rounded-chip border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition hover:bg-muted focus-ring"
           >
             <X className="h-3.5 w-3.5" />
             Clear
@@ -433,7 +433,7 @@ function CoverField({ value, onChange, title }: { value: string; onChange: (v: s
 
 export default function ComposePage() {
   return (
-    <Suspense fallback={<div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>}>
+    <Suspense fallback={<div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}>
       <ComposeInner />
     </Suspense>
   );

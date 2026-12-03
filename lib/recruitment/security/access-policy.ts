@@ -57,6 +57,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // schedule, categories). Public reads use a separate guest path and
         // never touch this bucket. Dedicated whitelisted methods only.
         'recruitment_app.api.blog.',
+        // Marketing team — AI-generated daily posts, approval queue, publish-to-
+        // blog, settings. HR-admin gated server-side too. Dedicated methods only.
+        'recruitment_app.api.marketing.',
         // frappe.client.set_value REMOVED — see comment above.
     ],
     candidate: [

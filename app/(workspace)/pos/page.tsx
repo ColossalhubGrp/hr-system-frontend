@@ -31,6 +31,7 @@ import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProductThumb } from "@/components/stock/ui";
 
 type Shift = {
   name: string;
@@ -96,6 +97,8 @@ type Product = {
   has_batch_no: 0 | 1;
   has_serial_no: 0 | 1;
   on_hand: number;
+  image?: string | null;
+  item_group?: string | null;
   uoms?: UomOption[];
 };
 
@@ -565,13 +568,13 @@ export default function PosPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-6 py-3 backdrop-blur">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
             <Store className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-lg font-semibold text-foreground">Point of Sale</h1>
+            <h1 className="text-lg font-bold tracking-[-0.01em] text-foreground">Point of Sale</h1>
             <p className="text-xs text-muted-foreground">
               {currency} · tax {taxRate}%{boot.fiscalisation_enabled ? " · fiscalising" : ""}
             </p>
@@ -590,8 +593,11 @@ export default function PosPage() {
           </Button>
           {shift ? (
             <>
-              <span className="hidden items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:flex">
-                <DoorOpen className="h-3.5 w-3.5" />
+              <span className="hidden items-center gap-1.5 rounded-full border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:flex">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-green-500" />
+                </span>
                 Till open · {money(currency, shift.net_sales)} · {shift.receipt_count} sale{shift.receipt_count === 1 ? "" : "s"}
               </span>
               <Button variant="outline" size="sm" onClick={() => setShowCloseTill(true)}>
@@ -690,42 +696,49 @@ export default function PosPage() {
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border p-3">
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-border bg-muted/20 p-3">
             {loading ? (
               <div className="grid h-40 place-items-center text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin" />
               </div>
             ) : products.length === 0 ? (
-              <div className="grid h-40 place-items-center text-sm text-muted-foreground">
-                No items.
+              <div className="grid h-40 place-items-center gap-2 text-center text-sm text-muted-foreground">
+                <ShoppingCart className="h-7 w-7 text-ash-400" />
+                No items match.
               </div>
             ) : viewMode === "tiles" ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                 {products.map((p) => {
                   const out = p.on_hand <= 0;
+                  const low = !out && p.on_hand <= 5;
                   return (
                     <button
                       key={p.name}
                       type="button"
                       onClick={() => addToCart(p)}
-                      className="flex flex-col rounded-lg border bg-card p-3 text-left transition hover:border-primary hover:shadow-sm"
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink-300 hover:shadow-md focus-ring"
                     >
-                      <span className="line-clamp-2 text-sm font-medium text-foreground">{p.item_name}</span>
-                      <span className="mt-1 text-xs text-muted-foreground">{p.item_code}</span>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className="text-sm font-semibold tabular-nums">
-                          {money(currency, p.standard_rate)}
+                      <div className="relative aspect-square w-full overflow-hidden bg-ink-50">
+                        <ProductThumb src={p.image} name={p.item_name} size="xl" rounded="rounded-none" className="transition duration-300 group-hover:scale-105" />
+                        <span
+                          className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            out ? "bg-red-600 text-white" : low ? "bg-amber-500 text-white" : "bg-white/85 text-ink-700 backdrop-blur"
+                          }`}
+                        >
+                          {out ? "Out of stock" : `${p.on_hand} ${p.stock_uom}`}
                         </span>
-                        <span className={`text-xs tabular-nums ${out ? "text-destructive" : "text-muted-foreground"}`}>
-                          {p.on_hand} {p.stock_uom}
-                        </span>
+                      </div>
+                      <div className="flex flex-1 flex-col gap-0.5 p-2.5">
+                        <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{p.item_name}</span>
+                        <span className="text-[11px] text-muted-foreground">{p.item_code}</span>
+                        <span className="mt-1 text-base font-bold tabular-nums text-ink-800">{money(currency, p.standard_rate)}</span>
                       </div>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <ul className="flex flex-col divide-y">
+              <ul className="flex flex-col gap-1">
                 {products.map((p) => {
                   const out = p.on_hand <= 0;
                   return (
@@ -733,14 +746,15 @@ export default function PosPage() {
                       <button
                         type="button"
                         onClick={() => addToCart(p)}
-                        className="flex w-full items-center gap-3 px-2 py-2 text-left transition hover:bg-muted/50"
+                        className="flex w-full items-center gap-3 rounded-xl border border-transparent px-2 py-1.5 text-left transition hover:border-border hover:bg-muted/40 focus-ring"
                       >
+                        <ProductThumb src={p.image} name={p.item_name} size="md" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-foreground">{p.item_name}</span>
+                          <span className="block truncate text-sm font-semibold text-foreground">{p.item_name}</span>
                           <span className="block text-xs text-muted-foreground">{p.item_code}</span>
                         </span>
-                        <span className={`shrink-0 text-xs tabular-nums ${out ? "text-destructive" : "text-muted-foreground"}`}>{p.on_hand} {p.stock_uom}</span>
-                        <span className="shrink-0 w-24 text-right text-sm font-semibold tabular-nums">{money(currency, p.standard_rate)}</span>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${out ? "bg-red-50 text-red-600" : "bg-muted text-muted-foreground"}`}>{out ? "Out" : `${p.on_hand} ${p.stock_uom}`}</span>
+                        <span className="w-24 shrink-0 text-right text-sm font-bold tabular-nums text-ink-800">{money(currency, p.standard_rate)}</span>
                       </button>
                     </li>
                   );
@@ -751,11 +765,13 @@ export default function PosPage() {
         </section>
 
         {/* cart */}
-        <section className="flex min-h-0 flex-col rounded-xl border bg-card">
-          <div className="flex items-center gap-2 border-b px-4 py-3 text-sm font-medium">
-            <ShoppingCart className="h-4 w-4" />
-            Cart
-            <span className="ml-auto text-muted-foreground">{cart.length} line{cart.length === 1 ? "" : "s"}</span>
+        <section className="flex min-h-0 flex-col rounded-2xl border border-border bg-card shadow-sm">
+          <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink-50 text-ink-700">
+              <ShoppingCart className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold text-foreground">Current sale</span>
+            <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{cart.length} line{cart.length === 1 ? "" : "s"}</span>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">

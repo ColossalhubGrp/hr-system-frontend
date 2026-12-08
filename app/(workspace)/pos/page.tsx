@@ -26,6 +26,7 @@ import {
   LayoutGrid,
   List,
   Printer,
+  Eye,
 } from "lucide-react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { apiClient } from "@/lib/recruitment/api-client";
@@ -75,6 +76,7 @@ type Boot = {
   tax_rate: number;
   price_list?: string | null;
   payment_methods: string[];
+  receipt_header: string | null;
   receipt_footer: string | null;
   fiscalisation_enabled: boolean;
   require_shift: boolean;
@@ -137,7 +139,9 @@ type Receipt = {
   name: string;
   currency: string;
   posting_date?: string;
+  customer_name?: string | null;
   is_return?: 0 | 1;
+  docstatus?: number;
   items: Array<{
     item_name: string;
     qty: number;
@@ -954,7 +958,14 @@ export default function PosPage() {
         </section>
       </div>
 
-      {receipt && <ReceiptModal receipt={receipt} footer={boot.receipt_footer} onClose={() => setReceipt(null)} />}
+      {receipt && (
+        <ReceiptModal
+          receipt={receipt}
+          header={boot.receipt_header}
+          footer={boot.receipt_footer}
+          onClose={() => setReceipt(null)}
+        />
+      )}
       {showOpenTill && (
         <OpenTillModal currency={currency} onCancel={() => setShowOpenTill(false)} onOpen={openTill} />
       )}
@@ -988,6 +999,8 @@ export default function PosPage() {
       {showReceipts && (
         <ReceiptsModal
           currency={currency}
+          header={boot.receipt_header}
+          footer={boot.receipt_footer}
           onClose={() => setShowReceipts(false)}
           onRefund={(name) => {
             setShowReceipts(false);
@@ -1231,31 +1244,47 @@ function CustomerPickerModal({
   );
 }
 
+type ReceiptEntry = {
+  name: string;
+  posting_date: string;
+  customer_name: string | null;
+  grand_total: number;
+  payment_status: string;
+  is_return: 0 | 1;
+  docstatus: number;
+};
+
+function entryBadge(e: ReceiptEntry): { label: string; cls: string } {
+  if (e.is_return === 1) return { label: "Refunded", cls: "border-amber-200 bg-amber-50 text-amber-700" };
+  if (e.payment_status === "Paid") return { label: "Paid", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+  if (e.payment_status === "Partial") return { label: "Part paid", cls: "border-amber-200 bg-amber-50 text-amber-700" };
+  return { label: "Unpaid", cls: "border-rose-200 bg-rose-50 text-rose-700" };
+}
+
 function ReceiptsModal({
   currency,
+  header,
+  footer,
   onClose,
   onRefund,
 }: {
   currency: string;
+  header?: string | null;
+  footer: string | null;
   onClose: () => void;
   onRefund: (name: string) => void;
 }) {
-  const [entries, setEntries] = useState<
-    Array<{
-      name: string;
-      posting_date: string;
-      customer_name: string | null;
-      grand_total: number;
-      payment_status: string;
-      is_return: 0 | 1;
-      docstatus: number;
-    }>
-  >([]);
+  const [entries, setEntries] = useState<ReceiptEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [viewing, setViewing] = useState<Receipt | null>(null);
+  const [openingName, setOpeningName] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
     (async () => {
       try {
-        const res = await apiClient.apiCall<{ entries: typeof entries }>(
+        const res = await apiClient.apiCall<{ entries: ReceiptEntry[] }>(
           "colossal_stock.api.pos.list_receipts",
           { limit_page_length: 40 },
         );
@@ -1267,49 +1296,104 @@ function ReceiptsModal({
       }
     })();
   }, []);
+
+  const openReceipt = async (name: string) => {
+    setOpeningName(name);
+    setError(null);
+    try {
+      const r = await apiClient.apiCall<Receipt>("colossal_stock.api.pos.receipt", { name });
+      setViewing(r);
+    } catch {
+      setError("Could not open that receipt. Please try again.");
+    } finally {
+      setOpeningName(null);
+    }
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? entries.filter(
+        (e) =>
+          e.name.toLowerCase().includes(q) ||
+          (e.customer_name || "").toLowerCase().includes(q),
+      )
+    : entries;
+
   return (
-    <Modal onClose={onClose} title="Receipts" icon={<History className="h-6 w-6 text-primary" />}>
-      <div className="mt-3 max-h-[60vh] overflow-y-auto">
-        {loading ? (
-          <div className="grid h-24 place-items-center text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" />
+    <>
+      <Modal onClose={onClose} title="Receipts" icon={<History className="h-6 w-6 text-primary" />}>
+        {entries.length > 0 && (
+          <div className="relative mt-3">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by receipt number or customer"
+              className="w-full rounded-lg border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+            />
           </div>
-        ) : entries.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">No receipts yet.</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {entries.map((e) => (
-              <li key={e.name} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-foreground">
-                    {e.name}
-                    {e.is_return ? <span className="ml-1.5 text-xs text-amber-600">return</span> : null}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {e.posting_date}
-                    {e.customer_name ? ` · ${e.customer_name}` : ""} · {e.payment_status}
-                  </p>
-                </div>
-                <span className="shrink-0 tabular-nums">{money(currency, e.grand_total)}</span>
-                {!e.is_return && e.docstatus === 1 && (
-                  <button
-                    type="button"
-                    onClick={() => onRefund(e.name)}
-                    className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
-                  >
-                    <RotateCcw className="mr-1 inline h-3 w-3" />
-                    Refund
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
         )}
-      </div>
-      <Button variant="outline" className="mt-3 w-full" onClick={onClose}>
-        Close
-      </Button>
-    </Modal>
+        <div className="mt-3 max-h-[58vh] overflow-y-auto">
+          {loading ? (
+            <div className="grid h-24 place-items-center text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {entries.length === 0 ? "No receipts yet." : "No receipts match your search."}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {shown.map((e) => {
+                const badge = entryBadge(e);
+                const opening = openingName === e.name;
+                return (
+                  <li key={e.name}>
+                    <button
+                      type="button"
+                      onClick={() => openReceipt(e.name)}
+                      disabled={opening}
+                      className="flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60 disabled:opacity-60"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-foreground">{e.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {e.posting_date}
+                          {e.customer_name ? ` · ${e.customer_name}` : ""}
+                        </p>
+                      </div>
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                      <span className="w-20 shrink-0 text-right tabular-nums">{money(currency, e.grand_total)}</span>
+                      {opening ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+                      ) : (
+                        <Eye className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        {error && <p className="mt-2 text-center text-xs text-destructive">{error}</p>}
+        <Button variant="outline" className="mt-3 w-full" onClick={onClose}>
+          Close
+        </Button>
+      </Modal>
+      {viewing && (
+        <ReceiptModal
+          receipt={viewing}
+          header={header}
+          footer={footer}
+          variant="view"
+          onClose={() => setViewing(null)}
+          onRefund={viewing.docstatus === 1 ? onRefund : undefined}
+        />
+      )}
+    </>
   );
 }
 
@@ -1865,17 +1949,32 @@ function CartRow({
   );
 }
 
+function receiptStatus(receipt: Receipt): { label: string; cls: string; print: string } {
+  if (receipt.is_return === 1) return { label: "REFUNDED", cls: "border-amber-200 bg-amber-50 text-amber-700", print: "#b45309" };
+  const s = receipt.payment_status;
+  if (s === "Paid") return { label: "PAID", cls: "border-emerald-200 bg-emerald-50 text-emerald-700", print: "#047857" };
+  if (s === "Partial") return { label: "PART PAID", cls: "border-amber-200 bg-amber-50 text-amber-700", print: "#b45309" };
+  return { label: "UNPAID", cls: "border-rose-200 bg-rose-50 text-rose-700", print: "#be123c" };
+}
+
 function ReceiptModal({
   receipt,
+  header,
   footer,
   onClose,
+  variant = "sale",
+  onRefund,
 }: {
   receipt: Receipt;
+  header?: string | null;
   footer: string | null;
   onClose: () => void;
+  variant?: "sale" | "view";
+  onRefund?: (name: string) => void;
 }) {
   const fiscal = receipt.fiscal_status;
   const isReturn = receipt.is_return === 1;
+  const status = receiptStatus(receipt);
   const pays = (receipt.payments || []).map((p) =>
     "mode" in p ? p : { mode: p.mode_of_payment, amount: p.amount },
   ) as PayLine[];
@@ -1884,6 +1983,7 @@ function ReceiptModal({
     receipt.verify_token && typeof window !== "undefined"
       ? `${window.location.origin}/verify-receipt/${receipt.verify_token}`
       : null;
+  const headerLines = (header || "").split("\n").map((l) => l.trim()).filter(Boolean);
 
   const printReceipt = () => {
     const qrImg = printCanvasRef.current?.toDataURL("image/png");
@@ -1893,11 +1993,22 @@ function ReceiptModal({
     const rows = receipt.items
       .map((it) => `<tr><td>${esc(it.item_name)}<div class="s">${it.qty}${it.uom ? " " + esc(it.uom) : ""} × ${money(receipt.currency, it.rate ?? it.amount)}</div></td><td class="r">${money(receipt.currency, it.amount)}</td></tr>`)
       .join("");
+    const headerHtml = headerLines.length
+      ? `<div class="hd">${headerLines.map((l, i) => `<div class="${i === 0 ? "biz" : "addr"}">${esc(l)}</div>`).join("")}</div>`
+      : "";
+    const custHtml = receipt.customer_name ? `<div class="c">Customer: ${esc(receipt.customer_name)}</div>` : "";
+    const payHtml = pays.map((p) => `<tr><td>Paid · ${esc(p.mode)}</td><td class="r">${money(receipt.currency, p.amount)}</td></tr>`).join("");
+    const changeHtml = receipt.change_amount > EPS ? `<tr><td>Change</td><td class="r">${money(receipt.currency, receipt.change_amount)}</td></tr>` : "";
+    const owingHtml = receipt.outstanding_amount > EPS ? `<tr><td>Still owing</td><td class="r">${money(receipt.currency, receipt.outstanding_amount)}</td></tr>` : "";
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(receipt.name)}</title><style>
       *{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#111}
       body{width:300px;margin:0 auto;padding:12px}
-      h1{font-size:14px;text-align:center;margin:0 0 2px}
-      .c{text-align:center;color:#555;font-size:11px;margin-bottom:8px}
+      .hd{text-align:center;margin-bottom:6px}
+      .biz{font-size:15px;font-weight:700;letter-spacing:.3px}
+      .addr{font-size:10px;color:#555}
+      h1{font-size:13px;text-align:center;margin:6px 0 0}
+      .c{text-align:center;color:#555;font-size:11px;margin-bottom:6px}
+      .badge{display:block;text-align:center;margin:6px auto;padding:3px 0;border:1px solid #999;border-radius:4px;font-weight:700;font-size:12px;letter-spacing:1px;color:${status.print}}
       table{width:100%;border-collapse:collapse}
       td{padding:3px 0;vertical-align:top}
       .r{text-align:right;white-space:nowrap}
@@ -1908,14 +2019,18 @@ function ReceiptModal({
       .qr img{width:120px;height:120px}
       .qr div{font-size:10px;color:#555;margin-top:4px}
     </style></head><body>
+      ${headerHtml}
       <h1>${esc(receipt.name)}</h1>
       <div class="c">${isReturn ? "REFUND" : "SALE"} · ${esc(receipt.posting_date || "")}</div>
+      ${custHtml}
+      <div class="badge">${status.label}</div>
       <table>${rows}</table>
       <div class="tot">
         <table>
           <tr><td>Net</td><td class="r">${money(receipt.currency, receipt.net_total)}</td></tr>
           <tr><td>Tax</td><td class="r">${money(receipt.currency, receipt.tax_amount)}</td></tr>
           <tr><td class="g">${isReturn ? "Refunded" : "Total"}</td><td class="r g">${money(receipt.currency, receipt.grand_total)}</td></tr>
+          ${payHtml}${changeHtml}${owingHtml}
         </table>
       </div>
       ${qrImg ? `<div class="qr"><img src="${qrImg}"/><div>Scan to verify this receipt</div></div>` : ""}
@@ -1927,11 +2042,28 @@ function ReceiptModal({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex flex-col items-center gap-1 text-center">
-          <CheckCircle2 className="h-8 w-8 text-emerald-600" />
-          <h2 className="text-lg font-semibold text-foreground">{isReturn ? "Refund complete" : "Sale complete"}</h2>
-          <p className="text-xs text-muted-foreground">{receipt.name}</p>
+      <div className="max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        {variant === "sale" ? (
+          <div className="flex flex-col items-center gap-1 text-center">
+            <CheckCircle2 className="h-8 w-8 text-emerald-600" />
+            <h2 className="text-lg font-semibold text-foreground">{isReturn ? "Refund complete" : "Sale complete"}</h2>
+          </div>
+        ) : null}
+        {headerLines.length > 0 && (
+          <div className="mt-1 text-center">
+            <p className="text-base font-bold tracking-tight text-foreground">{headerLines[0]}</p>
+            {headerLines.slice(1).map((l, i) => (
+              <p key={i} className="text-xs text-muted-foreground">{l}</p>
+            ))}
+          </div>
+        )}
+        <div className="mt-2 flex flex-col items-center gap-1 text-center">
+          <p className="text-sm font-semibold text-foreground">{receipt.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {(isReturn ? "Refund" : "Sale")}{receipt.posting_date ? ` · ${receipt.posting_date}` : ""}
+            {receipt.customer_name ? ` · ${receipt.customer_name}` : ""}
+          </p>
+          <span className={`mt-1 inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold tracking-wide ${status.cls}`}>{status.label}</span>
         </div>
         <div className="mt-4 space-y-1 border-y py-3 text-sm">
           {receipt.items.map((it, i) => (
@@ -1950,7 +2082,7 @@ function ReceiptModal({
           )}
           <Row label="Tax" value={money(receipt.currency, receipt.tax_amount)} />
           <div className="flex justify-between font-semibold">
-            <span>Total</span>
+            <span>{isReturn ? "Refunded" : "Total"}</span>
             <span className="tabular-nums">{money(receipt.currency, receipt.grand_total)}</span>
           </div>
           {pays.map((p, i) => (
@@ -1989,9 +2121,18 @@ function ReceiptModal({
           <Button variant="outline" className="flex-1" onClick={printReceipt}>
             <Printer className="mr-1.5 h-4 w-4" />Print
           </Button>
-          <Button className="flex-1" onClick={onClose}>
-            New sale
-          </Button>
+          {variant === "sale" ? (
+            <Button className="flex-1" onClick={onClose}>New sale</Button>
+          ) : (
+            <>
+              {onRefund && !isReturn && (
+                <Button variant="outline" className="flex-1" onClick={() => onRefund(receipt.name)}>
+                  <RotateCcw className="mr-1.5 h-4 w-4" />Refund
+                </Button>
+              )}
+              <Button className="flex-1" onClick={onClose}>Done</Button>
+            </>
+          )}
         </div>
       </div>
     </div>

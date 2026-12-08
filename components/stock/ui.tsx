@@ -60,8 +60,8 @@ export function ProductThumb({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="h-full w-full object-cover" loading="lazy" onError={() => setBroken(true)} />
       ) : (
-        <div className="grid h-full w-full place-items-center bg-gradient-to-br from-ink-50 to-mint-50 text-ink-700">
-          {name ? <span className={cn("font-semibold", text)}>{initials(name)}</span> : <ImageIcon className="h-1/2 w-1/2 text-ash-400" />}
+        <div className="grid h-full w-full place-items-center bg-ink-50 text-ink-700">
+          {name ? <span className={cn("font-semibold tracking-tight", text)}>{initials(name)}</span> : <ImageIcon className="h-1/2 w-1/2 text-ash-400" />}
         </div>
       )}
     </div>
@@ -80,9 +80,9 @@ export function SegmentedTabs<T extends string>({
   onChange: (id: T) => void;
   size?: "sm" | "md";
 }) {
-  const pad = size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm";
+  const pad = size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm";
   return (
-    <div className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-border bg-muted/50 p-1">
+    <div className="inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/40 p-1">
       {tabs.map((t) => {
         const Icon = t.icon;
         const active = value === t.id;
@@ -93,11 +93,11 @@ export function SegmentedTabs<T extends string>({
             onClick={() => onChange(t.id)}
             aria-pressed={active}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg font-medium transition focus-ring",
+              "inline-flex items-center gap-1.5 rounded-md font-semibold transition focus-ring",
               pad,
               active
-                ? "bg-card text-foreground shadow-sm ring-1 ring-border"
-                : "text-muted-foreground hover:text-foreground hover:bg-card/60",
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             {Icon && <Icon className="h-4 w-4" />}
@@ -109,7 +109,11 @@ export function SegmentedTabs<T extends string>({
   );
 }
 
-/** Headline KPI tile. */
+/**
+ * Headline KPI tile — matches the system KpiTile: a plain white card with the
+ * accent carried by the number, never the card background. An optional icon
+ * sits in a muted chip; tone only tints the figure (emerald/amber/rose/navy).
+ */
 export function StatTile({
   label,
   value,
@@ -123,37 +127,96 @@ export function StatTile({
   icon?: LucideIcon;
   tone?: "default" | "accent" | "warn" | "danger";
 }) {
-  const tones = {
-    default: "border-border bg-card",
-    accent: "border-mint-200 bg-mint-50/50",
-    warn: "border-amber-200 bg-amber-50/60",
-    danger: "border-red-200 bg-red-50/50",
-  }[tone];
   const valTone = {
-    default: "text-foreground",
-    accent: "text-ink-800",
+    default: "text-primary",
+    accent: "text-emerald-700",
     warn: "text-amber-700",
-    danger: "text-red-700",
-  }[tone];
-  const iconTone = {
-    default: "bg-ink-50 text-ink-700",
-    accent: "bg-mint-100 text-green-700",
-    warn: "bg-amber-100 text-amber-700",
-    danger: "bg-red-100 text-red-700",
+    danger: "text-rose-700",
   }[tone];
   return (
-    <div className={cn("flex items-start gap-3 rounded-2xl border p-4", tones)}>
+    <div className="flex items-start gap-3 rounded-xl border bg-card p-4">
       {Icon && (
-        <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", iconTone)}>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-muted/50 text-muted-foreground">
           <Icon className="h-4 w-4" />
         </span>
       )}
       <div className="min-w-0">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-        <p className={cn("mt-0.5 truncate text-xl font-bold tabular-nums", valTone)}>{value}</p>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+        <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+        <p className={cn("mt-1 truncate text-2xl font-extrabold tracking-tight tabular-nums", valTone)}>{value}</p>
+        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * Standard page header — matches the system (Payroll Dashboard): a small
+ * uppercase eyebrow, a bold title, a muted subtitle, and actions on the right.
+ * No coloured band; colour stays semantic and lives in the content below.
+ * `icon` is accepted for call-site compatibility but intentionally not drawn,
+ * since the system headers carry no icon.
+ */
+export function PageHero({
+  eyebrow = "Stock",
+  title,
+  subtitle,
+  actions,
+  meta,
+}: {
+  eyebrow?: string;
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  icon?: LucideIcon;
+  actions?: React.ReactNode;
+  meta?: React.ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        {eyebrow && (
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{eyebrow}</p>
+        )}
+        <h1 className="text-[28px] font-bold leading-tight text-foreground">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+        {meta && <div className="mt-2 flex flex-wrap items-center gap-2">{meta}</div>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+/**
+ * Header action button — matches the system: an outline button by default,
+ * or the navy primary for the main action. (`active` gives a selected state.)
+ */
+export function HeroButton({
+  children,
+  onClick,
+  variant = "ghost",
+  active,
+  type = "button",
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  variant?: "ghost" | "primary";
+  active?: boolean;
+  type?: "button" | "submit";
+}) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus-ring",
+        variant === "primary"
+          ? "bg-primary text-primary-foreground hover:bg-primary/90"
+          : active
+            ? "border border-input bg-muted/60 text-foreground"
+            : "border border-input bg-transparent text-foreground hover:bg-muted/40",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -174,10 +237,10 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cn("overflow-hidden rounded-2xl border border-border bg-card", className)}>
+    <section className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>
       {(title || action) && (
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          {Icon && <Icon className="h-4 w-4 text-ink-600" />}
+        <div className="flex items-center gap-2 border-b border-border bg-muted/20 px-4 py-3">
+          {Icon && <Icon className="h-4 w-4 text-muted-foreground" />}
           {title && <h3 className="text-sm font-semibold text-foreground">{title}</h3>}
           {action && <div className="ml-auto">{action}</div>}
         </div>

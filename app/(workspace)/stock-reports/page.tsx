@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet, Warehouse as WarehouseIcon, Plus, ChevronRight, ChevronDown, LayoutDashboard, CalendarClock, AlertTriangle } from "lucide-react";
+import { BarChart3, Loader2, Search, Layers, Clock, ArrowLeftRight, BookOpen, Wallet, Warehouse as WarehouseIcon, Plus, ChevronRight, ChevronDown, LayoutDashboard, CalendarClock, AlertTriangle, TrendingUp } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { PageHero, SegmentedTabs } from "@/components/stock/ui";
 
-type Tab = "overview" | "balance" | "asat" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger";
+type Tab = "overview" | "balance" | "asat" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger" | "projected";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof BarChart3 }> = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "balance", label: "Stock balance", icon: Layers },
   { id: "asat", label: "Balance at a date", icon: CalendarClock },
+  { id: "projected", label: "Projected", icon: TrendingUp },
   { id: "valuation", label: "Valuation", icon: Wallet },
   { id: "warehouses", label: "Warehouses", icon: WarehouseIcon },
   { id: "ageing", label: "Ageing", icon: Clock },
@@ -29,38 +31,18 @@ export default function StockReportsPage() {
   const [tab, setTab] = useState<Tab>("overview");
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
-          <BarChart3 className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Stock reports</h1>
-          <p className="text-sm text-muted-foreground">Balances, valuation and movement history, straight from the ledger</p>
-        </div>
-      </div>
+      <PageHero
+        title="Stock reports"
+        subtitle="Balances, valuation and movement history, straight from the ledger"
+        icon={BarChart3}
+      />
 
-      <div className="flex flex-wrap gap-1.5">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                tab === t.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === "overview" && <OverviewDashboard />}
       {tab === "balance" && <BalanceReport />}
       {tab === "asat" && <BalanceAsAtReport />}
+      {tab === "projected" && <ProjectedReport />}
       {tab === "valuation" && <ValuationReport />}
       {tab === "warehouses" && <WarehouseTreeReport />}
       {tab === "ageing" && <AgeingReport />}
@@ -115,11 +97,12 @@ type OverviewData = {
 };
 
 function StatTile({ label, value, hint, accent, warn }: { label: string; value: React.ReactNode; hint?: string; accent?: boolean; warn?: boolean }) {
+  const val = warn ? "text-amber-700" : accent ? "text-emerald-700" : "text-primary";
   return (
-    <div className={`rounded-xl border p-4 ${warn ? "border-amber-300 bg-amber-50/60" : accent ? "border-primary/30 bg-primary/5" : "bg-card"}`}>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${warn ? "text-amber-700" : accent ? "text-primary" : "text-foreground"}`}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+    <div className="rounded-xl border bg-card p-4">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-2xl font-extrabold tracking-tight tabular-nums ${val}`}>{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -290,7 +273,78 @@ function Tile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border bg-card p-4">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{value}</p>
+      <p className="mt-1 text-2xl font-extrabold tracking-tight tabular-nums text-primary">{value}</p>
+    </div>
+  );
+}
+
+type ProjectedRow = {
+  item: string;
+  item_name: string;
+  uom: string;
+  actual_qty: number;
+  requested_qty: number;
+  reserved_qty: number;
+  projected_qty: number;
+  reorder_level: number;
+  below_reorder: boolean;
+};
+
+function ProjectedReport() {
+  const { data, loading } = useReport<{ rows: ProjectedRow[] }>(
+    "colossal_stock.api.reports.projected_qty",
+    {},
+    [],
+  );
+  const rows = data?.rows ?? [];
+  const belowCount = rows.filter((r) => r.below_reorder).length;
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">
+        Projected stock is what&apos;s on the shelf now, plus what&apos;s already been requested to come in,
+        minus what&apos;s been set aside to go out. It shows whether you&apos;ll have enough once orders settle.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Tile label="Items tracked" value={String(rows.length)} />
+        <Tile label="Below reorder level" value={String(belowCount)} />
+      </div>
+      <Card>
+        {loading ? (
+          <Spin />
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2.5">Item</th>
+                <th className="px-4 py-2.5 text-right">On hand</th>
+                <th className="px-4 py-2.5 text-right">Incoming</th>
+                <th className="px-4 py-2.5 text-right">Reserved</th>
+                <th className="px-4 py-2.5 text-right">Projected</th>
+                <th className="px-4 py-2.5 text-right">Reorder at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">Nothing to project yet.</td></tr>
+              ) : (
+                rows.map((r, i) => {
+                  const tone = r.projected_qty < 0 ? "text-rose-600" : r.below_reorder ? "text-amber-600" : "text-foreground";
+                  return (
+                    <tr key={i} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-2.5"><span className="font-medium text-foreground">{r.item}</span><span className="ml-2 text-muted-foreground">{r.item_name}</span></td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{num(r.actual_qty)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-emerald-700">{r.requested_qty > 0 ? `+${num(r.requested_qty)}` : "—"}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{r.reserved_qty > 0 ? `−${num(r.reserved_qty)}` : "—"}</td>
+                      <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${tone}`}>{num(r.projected_qty)} <span className="text-xs font-normal text-muted-foreground">{r.uom}</span></td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{r.reorder_level > 0 ? num(r.reorder_level) : "—"}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        )}
+      </Card>
     </div>
   );
 }
@@ -513,7 +567,7 @@ function LedgerReport() {
       <select
         value={item}
         onChange={(e) => setItem(e.target.value)}
-        className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm"
+        className="h-9 w-full max-w-sm rounded-lg border border-border bg-card px-3 text-sm"
       >
         <option value="">All items (most recent)</option>
         {items.map((i) => (
@@ -670,7 +724,7 @@ function WarehouseTreeReport() {
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Inside group
-          <select value={parent} onChange={(e) => setParent(e.target.value)} className="h-9 w-48 rounded-md border border-input bg-background px-2 text-sm">
+          <select value={parent} onChange={(e) => setParent(e.target.value)} className="h-9 w-48 rounded-lg border border-border bg-card px-2 text-sm">
             <option value="">Top level</option>
             {groups.map((g) => (
               <option key={g} value={g}>{g}</option>

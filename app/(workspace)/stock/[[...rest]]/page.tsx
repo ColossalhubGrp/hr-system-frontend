@@ -17,12 +17,16 @@ import {
   Tags,
   Trash2,
   Layers3,
+  Tag,
+  Factory,
+  Boxes,
+  Replace,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ProductThumb, ProductImagePicker } from "@/components/stock/ui";
+import { ProductThumb, ProductImagePicker, PageHero, HeroButton, StatTile } from "@/components/stock/ui";
 import {
   Dialog,
   DialogContent,
@@ -31,6 +35,21 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+
+const CUR = "US$";
+const money = (n: number | null | undefined) =>
+  `${CUR} ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const num = (n: number | null | undefined) =>
+  Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+
+type Overview = {
+  total_value: number;
+  items_tracked: number;
+  stock_lines: number;
+  warehouses: number;
+  low_count: number;
+  out_count: number;
+};
 
 type Item = {
   name: string;
@@ -70,7 +89,45 @@ type ItemGroup = {
   parent_item_group: string | null;
 };
 
-type Panel = "none" | "add" | "move" | "count" | "warehouses" | "groups" | "variants";
+type Panel =
+  | "none"
+  | "add"
+  | "move"
+  | "count"
+  | "warehouses"
+  | "groups"
+  | "variants"
+  | "brands"
+  | "makers"
+  | "bundles"
+  | "alternatives";
+
+type Brand = { name: string; brand_name: string; description: string | null; disabled: 0 | 1 };
+type Manufacturer = {
+  name: string;
+  manufacturer_name: string;
+  country: string | null;
+  website: string | null;
+  disabled: 0 | 1;
+};
+type BundleComponent = { item: string; item_name: string; qty: number; uom: string };
+type Bundle = {
+  name: string;
+  bundle_item: string;
+  bundle_item_name: string;
+  description: string | null;
+  disabled: 0 | 1;
+  items: BundleComponent[];
+};
+type Alternative = {
+  name: string;
+  item: string;
+  item_name: string;
+  alternative_item: string;
+  alternative_item_name: string;
+  two_way: 0 | 1;
+  notes: string | null;
+};
 
 /**
  * Inventory — items with live on-hand (Layer 2 stock ledger). Receive,
@@ -86,6 +143,7 @@ export default function InventoryPage() {
   const [panel, setPanel] = useState<Panel>("none");
   const [lowStock, setLowStock] = useState<LowStockRow[]>([]);
   const [itemGroups, setItemGroups] = useState<ItemGroup[]>([]);
+  const [overview, setOverview] = useState<Overview | null>(null);
 
   const load = useCallback(async (q: string) => {
     setLoading(true);
@@ -140,12 +198,25 @@ export default function InventoryPage() {
     }
   }, []);
 
+  const loadOverview = useCallback(async () => {
+    try {
+      const res = await apiClient.apiCall<Overview>(
+        "colossal_stock.api.reports.overview",
+        {},
+      );
+      setOverview(res || null);
+    } catch {
+      setOverview(null);
+    }
+  }, []);
+
   const refresh = useCallback(
     (q: string) => {
       void load(q);
       void loadLowStock();
+      void loadOverview();
     },
-    [load, loadLowStock],
+    [load, loadLowStock, loadOverview],
   );
 
   useEffect(() => {
@@ -153,63 +224,83 @@ export default function InventoryPage() {
     void loadWarehouses();
     void loadItemGroups();
     void loadLowStock();
-  }, [load, loadWarehouses, loadItemGroups, loadLowStock]);
+    void loadOverview();
+  }, [load, loadWarehouses, loadItemGroups, loadLowStock, loadOverview]);
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
-            <Package className="h-5 w-5" />
-          </span>
-          <div>
-            <h1 className="text-xl font-semibold text-foreground">Inventory</h1>
-            <p className="text-sm text-muted-foreground">
-              {total} item{total === 1 ? "" : "s"} · live stock levels
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={panel === "warehouses" ? "secondary" : "outline"}
-            onClick={() => setPanel((p) => (p === "warehouses" ? "none" : "warehouses"))}
-          >
-            <WarehouseIcon className="mr-1.5 h-4 w-4" />
-            Warehouses
-          </Button>
-          <Button
-            variant={panel === "groups" ? "secondary" : "outline"}
-            onClick={() => setPanel((p) => (p === "groups" ? "none" : "groups"))}
-          >
-            <Tags className="mr-1.5 h-4 w-4" />
-            Groups
-          </Button>
-          <Button
-            variant={panel === "variants" ? "secondary" : "outline"}
-            onClick={() => setPanel((p) => (p === "variants" ? "none" : "variants"))}
-          >
-            <Layers3 className="mr-1.5 h-4 w-4" />
-            Variants
-          </Button>
-          <Button
-            variant={panel === "count" ? "secondary" : "outline"}
-            onClick={() => setPanel((p) => (p === "count" ? "none" : "count"))}
-          >
-            <ClipboardCheck className="mr-1.5 h-4 w-4" />
-            Count stock
-          </Button>
-          <Button
-            variant={panel === "move" ? "secondary" : "outline"}
-            onClick={() => setPanel((p) => (p === "move" ? "none" : "move"))}
-          >
-            <ArrowLeftRight className="mr-1.5 h-4 w-4" />
-            Move stock
-          </Button>
-          <Button onClick={() => setPanel((p) => (p === "add" ? "none" : "add"))}>
-            {panel === "add" ? <X className="mr-1.5 h-4 w-4" /> : <Plus className="mr-1.5 h-4 w-4" />}
-            {panel === "add" ? "Close" : "Add item"}
-          </Button>
-        </div>
+      <PageHero
+        title="Inventory"
+        subtitle={`${total} item${total === 1 ? "" : "s"} · live stock levels`}
+        icon={Package}
+        actions={
+          <>
+            <HeroButton active={panel === "warehouses"} onClick={() => setPanel((p) => (p === "warehouses" ? "none" : "warehouses"))}>
+              <WarehouseIcon className="h-4 w-4" /> Warehouses
+            </HeroButton>
+            <HeroButton active={panel === "groups"} onClick={() => setPanel((p) => (p === "groups" ? "none" : "groups"))}>
+              <Tags className="h-4 w-4" /> Groups
+            </HeroButton>
+            <HeroButton active={panel === "variants"} onClick={() => setPanel((p) => (p === "variants" ? "none" : "variants"))}>
+              <Layers3 className="h-4 w-4" /> Variants
+            </HeroButton>
+            <HeroButton active={panel === "bundles"} onClick={() => setPanel((p) => (p === "bundles" ? "none" : "bundles"))}>
+              <Boxes className="h-4 w-4" /> Bundles
+            </HeroButton>
+            <HeroButton active={panel === "brands"} onClick={() => setPanel((p) => (p === "brands" ? "none" : "brands"))}>
+              <Tag className="h-4 w-4" /> Brands
+            </HeroButton>
+            <HeroButton active={panel === "makers"} onClick={() => setPanel((p) => (p === "makers" ? "none" : "makers"))}>
+              <Factory className="h-4 w-4" /> Makers
+            </HeroButton>
+            <HeroButton active={panel === "alternatives"} onClick={() => setPanel((p) => (p === "alternatives" ? "none" : "alternatives"))}>
+              <Replace className="h-4 w-4" /> Alternatives
+            </HeroButton>
+            <HeroButton active={panel === "count"} onClick={() => setPanel((p) => (p === "count" ? "none" : "count"))}>
+              <ClipboardCheck className="h-4 w-4" /> Count stock
+            </HeroButton>
+            <HeroButton active={panel === "move"} onClick={() => setPanel((p) => (p === "move" ? "none" : "move"))}>
+              <ArrowLeftRight className="h-4 w-4" /> Move stock
+            </HeroButton>
+            <HeroButton variant="primary" onClick={() => setPanel((p) => (p === "add" ? "none" : "add"))}>
+              {panel === "add" ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {panel === "add" ? "Close" : "Add item"}
+            </HeroButton>
+          </>
+        }
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile
+          label="Stock value"
+          value={overview ? money(overview.total_value) : "—"}
+          hint={
+            overview
+              ? `${num(overview.items_tracked)} item${overview.items_tracked === 1 ? "" : "s"} tracked · ${num(overview.stock_lines)} line${overview.stock_lines === 1 ? "" : "s"}`
+              : "On-hand × valuation"
+          }
+          tone="accent"
+        />
+        <StatTile
+          label="Warehouses"
+          value={overview ? num(overview.warehouses) : num(warehouses.length)}
+          hint="Holding stock"
+          icon={WarehouseIcon}
+        />
+        <StatTile
+          label="Low stock"
+          value={num(overview ? overview.low_count : lowStock.length)}
+          hint="At or below reorder level"
+          tone={(overview ? overview.low_count : lowStock.length) > 0 ? "warn" : "default"}
+          icon={TriangleAlert}
+        />
+        <StatTile
+          label="Out of stock"
+          value={num(overview?.out_count ?? 0)}
+          hint="Nothing on hand"
+          tone={(overview?.out_count ?? 0) > 0 ? "danger" : "default"}
+          icon={Package}
+        />
       </div>
 
       {lowStock.length > 0 && panel !== "count" && (
@@ -225,6 +316,14 @@ export default function InventoryPage() {
       )}
 
       {panel === "variants" && <VariantsPanel items={items} onChanged={() => refresh(search)} />}
+
+      {panel === "bundles" && <BundlesPanel items={items} />}
+
+      {panel === "brands" && <BrandsPanel />}
+
+      {panel === "makers" && <ManufacturersPanel />}
+
+      {panel === "alternatives" && <AlternativesPanel items={items} />}
 
       {panel === "add" && (
         <AddItemForm
@@ -592,7 +691,7 @@ function MoveStockForm({
               onChange={(e) => setSerials(e.target.value)}
               rows={3}
               placeholder="One per line (or comma-separated)"
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </Field>
         </div>
@@ -649,7 +748,7 @@ function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+      className="h-9 w-full rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
     >
       {children}
     </select>
@@ -1251,6 +1350,11 @@ function AddItemForm({
   const [barcode, setBarcode] = useState("");
   const [image, setImage] = useState("");
   const [baseUom, setBaseUom] = useState("Nos");
+  const [brand, setBrand] = useState("");
+  const [manufacturer, setManufacturer] = useState("");
+  const [partNo, setPartNo] = useState("");
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [makers, setMakers] = useState<Manufacturer[]>([]);
   const [extraUoms, setExtraUoms] = useState<Array<{ uom: string; factor: string }>>([]);
   const [batchTracked, setBatchTracked] = useState(false);
   const [serialTracked, setSerialTracked] = useState(false);
@@ -1260,6 +1364,17 @@ function AddItemForm({
 
   // Items attach to leaf (non-group) categories only.
   const leafGroups = itemGroups.filter((g) => g.is_group === 0);
+
+  useEffect(() => {
+    apiClient
+      .apiCall<{ brands: Brand[] }>("colossal_stock.api.catalog.list_brands", {})
+      .then((r) => setBrands(r.brands || []))
+      .catch(() => setBrands([]));
+    apiClient
+      .apiCall<{ manufacturers: Manufacturer[] }>("colossal_stock.api.catalog.list_manufacturers", {})
+      .then((r) => setMakers(r.manufacturers || []))
+      .catch(() => setMakers([]));
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1290,6 +1405,9 @@ function AddItemForm({
         has_variants: isTemplate ? 1 : 0,
         uoms: cleanUoms.length ? JSON.stringify(cleanUoms) : undefined,
         image: image.trim() || undefined,
+        brand: brand || undefined,
+        manufacturer: manufacturer || undefined,
+        manufacturer_part_no: partNo.trim() || undefined,
       });
       onCreated();
     } catch (err) {
@@ -1536,7 +1654,7 @@ function VariantsPanel({ items, onChanged }: { items: Item[]; onChanged: () => v
       <div className="rounded-xl border bg-card p-4">
         <h2 className="mb-1 text-sm font-semibold text-foreground">Generate variants</h2>
         <p className="mb-3 text-xs text-muted-foreground">Pick a template item, choose the values, and create one item per combination.</p>
-        <select value={template} onChange={(e) => setTemplate(e.target.value)} className="mb-3 h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+        <select value={template} onChange={(e) => setTemplate(e.target.value)} className="mb-3 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm">
           <option value="">Choose a template item…</option>
           {templates.map((t) => (
             <option key={t.name} value={t.name}>{t.item_code} — {t.item_name}</option>
@@ -1629,4 +1747,284 @@ function fmtRate(n: number | null | undefined) {
   return v
     ? v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : "—";
+}
+
+// ── Brands ────────────────────────────────────────────────────────────
+
+function BrandsPanel() {
+  const [rows, setRows] = useState<Brand[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiClient.apiCall<{ brands: Brand[] }>("colossal_stock.api.catalog.list_brands", { include_disabled: 1 });
+      setRows(r.brands || []);
+    } catch { setRows([]); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true); setErr(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.catalog.create_brand", { brand_name: name.trim(), description: desc.trim() || undefined });
+      setName(""); setDesc(""); void load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't add the brand."); } finally { setBusy(false); }
+  };
+  const toggle = async (b: Brand) => {
+    await apiClient.apiCall("colossal_stock.api.catalog.set_brand_disabled", { name: b.name, disabled: b.disabled ? 0 : 1 });
+    void load();
+  };
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex items-center gap-2"><Tag className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold text-foreground">Brands</h2></div>
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {loading ? <div className="col-span-full py-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+          : rows.length === 0 ? <p className="text-sm text-muted-foreground">No brands yet. Add your first below.</p>
+          : rows.map((b) => (
+            <div key={b.name} className={`flex items-center justify-between rounded-lg border px-3 py-2 ${b.disabled ? "opacity-60" : ""}`}>
+              <div className="min-w-0"><p className="truncate text-sm font-medium text-foreground">{b.brand_name}</p>{b.description && <p className="truncate text-xs text-muted-foreground">{b.description}</p>}</div>
+              <button type="button" onClick={() => toggle(b)} className="text-xs text-muted-foreground hover:underline">{b.disabled ? "Enable" : "Hide"}</button>
+            </div>
+          ))}
+      </div>
+      <form onSubmit={add} className="flex flex-wrap items-end gap-3 border-t pt-3">
+        <div className="min-w-48 flex-1"><Field label="New brand name *"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Colcom" /></Field></div>
+        <div className="min-w-48 flex-1"><Field label="Description"><Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" /></Field></div>
+        <Button type="submit" disabled={!name.trim() || busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}Add brand</Button>
+      </form>
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+    </div>
+  );
+}
+
+// ── Manufacturers ─────────────────────────────────────────────────────
+
+function ManufacturersPanel() {
+  const [rows, setRows] = useState<Manufacturer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [name, setName] = useState("");
+  const [country, setCountry] = useState("");
+  const [website, setWebsite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiClient.apiCall<{ manufacturers: Manufacturer[] }>("colossal_stock.api.catalog.list_manufacturers", { include_disabled: 1 });
+      setRows(r.manufacturers || []);
+    } catch { setRows([]); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true); setErr(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.catalog.create_manufacturer", { manufacturer_name: name.trim(), country: country.trim() || undefined, website: website.trim() || undefined });
+      setName(""); setCountry(""); setWebsite(""); void load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't add the manufacturer."); } finally { setBusy(false); }
+  };
+  const toggle = async (m: Manufacturer) => {
+    await apiClient.apiCall("colossal_stock.api.catalog.set_manufacturer_disabled", { name: m.name, disabled: m.disabled ? 0 : 1 });
+    void load();
+  };
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex items-center gap-2"><Factory className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold text-foreground">Manufacturers</h2></div>
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {loading ? <div className="col-span-full py-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+          : rows.length === 0 ? <p className="text-sm text-muted-foreground">No manufacturers yet. Add your first below.</p>
+          : rows.map((m) => (
+            <div key={m.name} className={`flex items-center justify-between rounded-lg border px-3 py-2 ${m.disabled ? "opacity-60" : ""}`}>
+              <div className="min-w-0"><p className="truncate text-sm font-medium text-foreground">{m.manufacturer_name}</p><p className="truncate text-xs text-muted-foreground">{[m.country, m.website].filter(Boolean).join(" · ") || "—"}</p></div>
+              <button type="button" onClick={() => toggle(m)} className="text-xs text-muted-foreground hover:underline">{m.disabled ? "Enable" : "Hide"}</button>
+            </div>
+          ))}
+      </div>
+      <form onSubmit={add} className="flex flex-wrap items-end gap-3 border-t pt-3">
+        <div className="min-w-44 flex-1"><Field label="Manufacturer name *"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Delta Beverages" /></Field></div>
+        <div className="min-w-32"><Field label="Country"><Input value={country} onChange={(e) => setCountry(e.target.value)} placeholder="Zimbabwe" /></Field></div>
+        <div className="min-w-40 flex-1"><Field label="Website"><Input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://…" /></Field></div>
+        <Button type="submit" disabled={!name.trim() || busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}Add maker</Button>
+      </form>
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+    </div>
+  );
+}
+
+// ── Bundles (a product made of other items) ───────────────────────────
+
+type BundleLine = { item: string; qty: string };
+
+function BundlesPanel({ items }: { items: Item[] }) {
+  const [rows, setRows] = useState<Bundle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [bundleItem, setBundleItem] = useState("");
+  const [desc, setDesc] = useState("");
+  const [lines, setLines] = useState<BundleLine[]>([{ item: "", qty: "1" }]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiClient.apiCall<{ bundles: Bundle[] }>("colossal_stock.api.catalog.list_bundles", { include_disabled: 1 });
+      setRows(r.bundles || []);
+    } catch { setRows([]); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const reset = () => { setBundleItem(""); setDesc(""); setLines([{ item: "", qty: "1" }]); setEditing(null); };
+  const edit = (b: Bundle) => {
+    setEditing(b.name); setBundleItem(b.bundle_item); setDesc(b.description || "");
+    setLines(b.items.length ? b.items.map((c) => ({ item: c.item, qty: String(c.qty) })) : [{ item: "", qty: "1" }]);
+  };
+
+  const save = async () => {
+    const payload = lines.filter((l) => l.item && Number(l.qty) > 0).map((l) => ({ item: l.item, qty: Number(l.qty), uom: items.find((it) => it.name === l.item)?.stock_uom }));
+    if (!bundleItem) return setErr("Choose the item customers buy.");
+    if (payload.length === 0) return setErr("Add at least one component.");
+    setBusy(true); setErr(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.catalog.save_bundle", { bundle_item: bundleItem, items: JSON.stringify(payload), description: desc.trim() || undefined, name: editing || undefined });
+      reset(); void load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save the bundle."); } finally { setBusy(false); }
+  };
+  const remove = async (b: Bundle) => { await apiClient.apiCall("colossal_stock.api.catalog.delete_bundle", { name: b.name }); if (editing === b.name) reset(); void load(); };
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="mb-1 flex items-center gap-2"><Boxes className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold text-foreground">Bundles</h2></div>
+      <p className="mb-3 text-xs text-muted-foreground">A bundle is one product customers buy — a combo or hamper — whose parts come out of stock when it sells.</p>
+
+      <div className="mb-4 grid gap-2">
+        {loading ? <div className="py-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+          : rows.length === 0 ? <p className="text-sm text-muted-foreground">No bundles yet. Build your first below.</p>
+          : rows.map((b) => (
+            <div key={b.name} className={`rounded-lg border px-3 py-2 ${b.disabled ? "opacity-60" : ""}`}>
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-foreground">{b.bundle_item_name}</p>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => edit(b)} className="text-xs text-primary hover:underline">Edit</button>
+                  <button type="button" onClick={() => remove(b)} className="text-xs text-destructive hover:underline">Delete</button>
+                </div>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">{b.items.map((c) => `${c.qty}× ${c.item_name}`).join(", ")}</p>
+            </div>
+          ))}
+      </div>
+
+      <div className="border-t pt-3">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{editing ? "Edit bundle" : "Build a bundle"}</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-56 flex-1"><Field label="Item customers buy *">
+            <select value={bundleItem} onChange={(e) => setBundleItem(e.target.value)} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-sm">
+              <option value="">Choose an item…</option>
+              {items.map((it) => <option key={it.name} value={it.name}>{it.item_name} ({it.item_code})</option>)}
+            </select>
+          </Field></div>
+          <div className="min-w-56 flex-1"><Field label="Description"><Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" /></Field></div>
+        </div>
+        <p className="mb-1.5 mt-3 text-xs font-medium text-muted-foreground">Components</p>
+        <div className="flex flex-col gap-2">
+          {lines.map((l, i) => (
+            <div key={i} className="flex items-end gap-2">
+              <select value={l.item} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, item: e.target.value } : x)))} className="h-9 flex-1 rounded-lg border border-border bg-card px-2 text-sm">
+                <option value="">Choose a component…</option>
+                {items.map((it) => <option key={it.name} value={it.name}>{it.item_name} ({it.item_code})</option>)}
+              </select>
+              <Input type="number" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} className="h-9 w-24" />
+              <button type="button" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls))} className="mb-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setLines((ls) => [...ls, { item: "", qty: "1" }])} className="self-start text-xs font-medium text-primary hover:underline">+ Add component</button>
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <Button onClick={save} disabled={busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}{editing ? "Save bundle" : "Add bundle"}</Button>
+          {editing && <button type="button" onClick={reset} className="text-xs text-muted-foreground hover:underline">Cancel</button>}
+          {err && <p className="text-xs text-destructive">{err}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Item alternatives (substitutes) ───────────────────────────────────
+
+function AlternativesPanel({ items }: { items: Item[] }) {
+  const [rows, setRows] = useState<Alternative[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [item, setItem] = useState("");
+  const [altItem, setAltItem] = useState("");
+  const [twoWay, setTwoWay] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiClient.apiCall<{ alternatives: Alternative[] }>("colossal_stock.api.catalog.list_item_alternatives", {});
+      setRows(r.alternatives || []);
+    } catch { setRows([]); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!item || !altItem || busy) return;
+    setBusy(true); setErr(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.catalog.create_item_alternative", { item, alternative_item: altItem, two_way: twoWay ? 1 : 0 });
+      setItem(""); setAltItem(""); void load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't link the items."); } finally { setBusy(false); }
+  };
+  const remove = async (a: Alternative) => { await apiClient.apiCall("colossal_stock.api.catalog.delete_item_alternative", { name: a.name }); void load(); };
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="mb-1 flex items-center gap-2"><Replace className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold text-foreground">Alternatives</h2></div>
+      <p className="mb-3 text-xs text-muted-foreground">Link items that can stand in for each other when one runs out.</p>
+
+      <div className="mb-4 grid gap-2">
+        {loading ? <div className="py-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+          : rows.length === 0 ? <p className="text-sm text-muted-foreground">No alternatives linked yet.</p>
+          : rows.map((a) => (
+            <div key={a.name} className="flex items-center justify-between rounded-lg border px-3 py-2">
+              <p className="text-sm text-foreground">{a.item_name} <span className="text-muted-foreground">{a.two_way ? "↔" : "→"}</span> {a.alternative_item_name}</p>
+              <button type="button" onClick={() => remove(a)} className="text-xs text-destructive hover:underline">Remove</button>
+            </div>
+          ))}
+      </div>
+
+      <form onSubmit={add} className="flex flex-wrap items-end gap-3 border-t pt-3">
+        <div className="min-w-48 flex-1"><Field label="Item *">
+          <select value={item} onChange={(e) => setItem(e.target.value)} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-sm">
+            <option value="">Choose…</option>
+            {items.map((it) => <option key={it.name} value={it.name}>{it.item_name} ({it.item_code})</option>)}
+          </select>
+        </Field></div>
+        <div className="min-w-48 flex-1"><Field label="Can be replaced by *">
+          <select value={altItem} onChange={(e) => setAltItem(e.target.value)} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-sm">
+            <option value="">Choose…</option>
+            {items.filter((it) => it.name !== item).map((it) => <option key={it.name} value={it.name}>{it.item_name} ({it.item_code})</option>)}
+          </select>
+        </Field></div>
+        <label className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={twoWay} onChange={(e) => setTwoWay(e.target.checked)} />Works both ways</label>
+        <Button type="submit" disabled={!item || !altItem || busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}Link items</Button>
+      </form>
+      {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+    </div>
+  );
 }

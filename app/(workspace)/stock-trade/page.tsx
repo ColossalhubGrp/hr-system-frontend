@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Truck, Loader2, Plus, Trash2, PackageCheck, PackageMinus, ClipboardList, ListChecks, RefreshCw } from "lucide-react";
+import { Truck, Loader2, Plus, Trash2, PackageCheck, PackageMinus, ClipboardList, ListChecks, RefreshCw, PackageOpen, Ship, ExternalLink } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHero, SegmentedTabs } from "@/components/stock/ui";
 
-type Tab = "receive" | "deliver" | "requests" | "picks" | "suppliers";
+type Tab = "receive" | "deliver" | "packing" | "shipments" | "requests" | "picks" | "suppliers";
 
 type ItemRef = { name: string; item_code: string; item_name: string; stock_uom: string; standard_rate: number };
 type WarehouseRef = { name: string; warehouse_name: string };
@@ -18,6 +19,8 @@ type Line = { item: string; qty: string; uom: string; rate: string; uoms: UomOpt
 const TABS: Array<{ id: Tab; label: string; icon: typeof Truck }> = [
   { id: "receive", label: "Receive stock", icon: PackageCheck },
   { id: "deliver", label: "Deliver stock", icon: PackageMinus },
+  { id: "packing", label: "Packing", icon: PackageOpen },
+  { id: "shipments", label: "Shipments", icon: Ship },
   { id: "requests", label: "Requests & reorder", icon: ClipboardList },
   { id: "picks", label: "Pick lists", icon: ListChecks },
   { id: "suppliers", label: "Suppliers", icon: Truck },
@@ -34,44 +37,25 @@ export default function StockTradePage() {
       .then((r) => setItems(r.items || []))
       .catch(() => setItems([]));
     apiClient
-      .apiCall<{ warehouses: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 })
-      .then((r) => setWarehouses(r.warehouses || []))
+      .apiCall<{ rows: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 })
+      .then((r) => setWarehouses(r.rows || []))
       .catch(() => setWarehouses([]));
   }, []);
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
-          <Truck className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Goods in &amp; out</h1>
-          <p className="text-sm text-muted-foreground">Receive from suppliers, deliver to customers, request restocks and pick orders</p>
-        </div>
-      </div>
+      <PageHero
+        title="Goods in & out"
+        subtitle="Receive from suppliers, deliver to customers, request restocks and pick orders"
+        icon={Truck}
+      />
 
-      <div className="flex flex-wrap gap-1.5">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                tab === t.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === "receive" && <ReceiveTab items={items} warehouses={warehouses} />}
       {tab === "deliver" && <DeliverTab items={items} warehouses={warehouses} />}
+      {tab === "packing" && <PackingTab />}
+      {tab === "shipments" && <ShipmentsTab />}
       {tab === "requests" && <RequestsTab items={items} warehouses={warehouses} />}
       {tab === "picks" && <PicksTab items={items} warehouses={warehouses} />}
       {tab === "suppliers" && <SuppliersTab />}
@@ -118,7 +102,7 @@ function LineEditor({
           <select
             value={l.item}
             onChange={(e) => pickItem(i, e.target.value)}
-            className="h-9 min-w-56 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+            className="h-9 min-w-56 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
           >
             <option value="">Choose an item…</option>
             {items.map((it) => (
@@ -127,7 +111,7 @@ function LineEditor({
           </select>
           <Input value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} inputMode="decimal" placeholder="Qty" className="w-20 text-right" />
           {l.uoms.length > 1 ? (
-            <select value={l.uom} onChange={(e) => setLine(i, { uom: e.target.value })} className="h-9 w-24 rounded-md border border-input bg-background px-1.5 text-sm">
+            <select value={l.uom} onChange={(e) => setLine(i, { uom: e.target.value })} className="h-9 w-24 rounded-lg border border-border bg-card px-1.5 text-sm">
               {l.uoms.map((u) => (
                 <option key={u.uom} value={u.uom}>{u.uom}{u.conversion_factor !== 1 ? ` (×${u.conversion_factor})` : ""}</option>
               ))}
@@ -169,7 +153,7 @@ function WarehousePick({ value, onChange, warehouses, label }: { value: string; 
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       {label}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
         <option value="">Choose…</option>
         {warehouses.map((w) => (
           <option key={w.name} value={w.name}>{w.warehouse_name}</option>
@@ -234,7 +218,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <WarehousePick value={warehouse} onChange={setWarehouse} warehouses={warehouses} label="Receive into" />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Supplier (optional)
-            <select value={supplier} onChange={(e) => setSupplier(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={supplier} onChange={(e) => setSupplier(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">—</option>
               {suppliers.map((s) => (
                 <option key={s.name} value={s.name}>{s.supplier_name}</option>
@@ -304,7 +288,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <WarehousePick value={warehouse} onChange={setWarehouse} warehouses={warehouses} label="Deliver from" />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Customer (optional)
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">—</option>
               {customers.map((c) => (
                 <option key={c.name} value={c.name}>{c.customer_name}</option>
@@ -320,6 +304,339 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
         </div>
       </div>
       <DocList rows={list.map((r) => ({ name: r.name, meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+    </div>
+  );
+}
+
+// ── Packing (split a delivery into packages) ──────────────────────────
+
+type PackableItem = { item: string; item_name: string; remaining: number; uom: string };
+type PackLine = { item: string; item_name: string; uom: string; qty: string; max: number };
+type DnRef = { name: string; customer_name: string | null; posting_date: string; total_amount: number };
+
+function PackingTab() {
+  const [dns, setDns] = useState<DnRef[]>([]);
+  const [dn, setDn] = useState("");
+  const [pkgNo, setPkgNo] = useState<number>(1);
+  const [lines, setLines] = useState<PackLine[]>([]);
+  const [netWeight, setNetWeight] = useState("");
+  const [grossWeight, setGrossWeight] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [slips, setSlips] = useState<Array<{ name: string; delivery_note: string; customer_name: string | null; package_no: number; posting_date: string; gross_weight: number; weight_uom: string; docstatus: number }>>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiClient.apiCall<{ delivery_notes: DnRef[] }>("colossal_stock.api.logistics.shippable_delivery_notes", {}).then((r) => setDns(r.delivery_notes || [])).catch(() => setDns([]));
+  }, []);
+
+  const loadSlips = useCallback(async (deliveryNote: string) => {
+    if (!deliveryNote) return setSlips([]);
+    const r = await apiClient.apiCall<{ packing_slips: typeof slips }>("colossal_stock.api.logistics.list_packing_slips", { delivery_note: deliveryNote });
+    setSlips(r.packing_slips || []);
+  }, []);
+
+  const pickDn = async (name: string) => {
+    setDn(name); setMsg(null); setErr(null);
+    if (!name) { setLines([]); setSlips([]); return; }
+    const r = await apiClient.apiCall<{ next_package_no: number; customer_name: string | null; items: PackableItem[] }>("colossal_stock.api.logistics.packable_items", { delivery_note: name });
+    setPkgNo(r.next_package_no || 1);
+    setLines((r.items || []).map((it) => ({ item: it.item, item_name: it.item_name, uom: it.uom, qty: String(it.remaining), max: it.remaining })));
+    void loadSlips(name);
+  };
+
+  const setQty = (item: string, qty: string) => setLines((ls) => ls.map((l) => (l.item === item ? { ...l, qty } : l)));
+
+  const pack = async () => {
+    const payload = lines.filter((l) => Number(l.qty) > 0).map((l) => ({ item: l.item, qty: Number(l.qty), uom: l.uom }));
+    if (!dn) return setErr("Choose a delivery to pack.");
+    if (payload.length === 0) return setErr("Add at least one item to the package.");
+    const over = lines.find((l) => Number(l.qty) > l.max + 1e-9);
+    if (over) return setErr(`Only ${over.max} of ${over.item_name} is left to pack.`);
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await apiClient.apiCall<{ name: string }>("colossal_stock.api.logistics.create_packing_slip", {
+        delivery_note: dn, items: JSON.stringify(payload), package_no: pkgNo,
+        net_weight: netWeight || undefined, gross_weight: grossWeight || undefined, weight_uom: "Kg", remarks: remarks || undefined,
+      });
+      setMsg(`Packed — ${r.name}`);
+      setNetWeight(""); setGrossWeight(""); setRemarks("");
+      await pickDn(dn);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't pack this delivery.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelSlip = async (name: string) => {
+    await apiClient.apiCall("colossal_stock.api.logistics.cancel_packing_slip", { name });
+    void loadSlips(dn);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">Split a confirmed delivery into packages — box 1 of 3, and so on. You can only pack what was delivered.</p>
+      <div className="rounded-xl border bg-card p-4">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Delivery to pack
+          <select value={dn} onChange={(e) => pickDn(e.target.value)} className="h-9 w-72 rounded-lg border border-border bg-card px-2 text-sm">
+            <option value="">Choose a delivery…</option>
+            {dns.map((d) => (
+              <option key={d.name} value={d.name}>{d.name} — {d.customer_name || "—"}</option>
+            ))}
+          </select>
+        </label>
+
+        {dn && (
+          <>
+            <div className="mt-4 overflow-x-auto rounded-lg border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2.5">Item</th>
+                    <th className="px-4 py-2.5 text-right">Left to pack</th>
+                    <th className="px-4 py-2.5 text-right">In this package</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.length === 0 ? (
+                    <tr><td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">Everything on this delivery is already packed.</td></tr>
+                  ) : (
+                    lines.map((l) => (
+                      <tr key={l.item} className="border-b last:border-0">
+                        <td className="px-4 py-2"><span className="font-medium text-foreground">{l.item_name}</span></td>
+                        <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">{l.max} {l.uom}</td>
+                        <td className="px-4 py-2 text-right">
+                          <Input type="number" value={l.qty} onChange={(e) => setQty(l.item, e.target.value)} className="h-8 w-24 text-right" />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">Package no<Input type="number" value={String(pkgNo)} onChange={(e) => setPkgNo(Number(e.target.value) || 1)} className="h-9 w-24" /></label>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">Net weight (kg)<Input type="number" value={netWeight} onChange={(e) => setNetWeight(e.target.value)} className="h-9 w-28" /></label>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">Gross weight (kg)<Input type="number" value={grossWeight} onChange={(e) => setGrossWeight(e.target.value)} className="h-9 w-28" /></label>
+              <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">Note<Input value={remarks} onChange={(e) => setRemarks(e.target.value)} className="h-9" placeholder="Optional" /></label>
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <Button onClick={pack} disabled={busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <PackageOpen className="mr-1.5 h-4 w-4" />}Pack this box</Button>
+              <Toast msg={err} error />
+              <Toast msg={msg} />
+            </div>
+          </>
+        )}
+      </div>
+
+      {dn && (
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2.5">Package</th>
+                <th className="px-4 py-2.5">No</th>
+                <th className="px-4 py-2.5">Date</th>
+                <th className="px-4 py-2.5 text-right">Gross</th>
+                <th className="px-4 py-2.5"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {slips.length === 0 ? (
+                <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No packages yet.</td></tr>
+              ) : (
+                slips.map((s) => (
+                  <tr key={s.name} className={`border-b last:border-0 hover:bg-muted/30 ${s.docstatus === 2 ? "opacity-50" : ""}`}>
+                    <td className="px-4 py-2.5 font-medium text-foreground">{s.name}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{s.package_no || "—"}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{s.posting_date}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{s.gross_weight ? `${s.gross_weight} ${s.weight_uom}` : "—"}</td>
+                    <td className="px-4 py-2.5 text-right">{s.docstatus === 1 && <button type="button" onClick={() => cancelSlip(s.name)} className="text-xs text-destructive hover:underline">Cancel</button>}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Shipments (carrier handover + tracking) ───────────────────────────
+
+type Parcel = { length: string; width: string; height: string; weight: string; count: string };
+type ShipmentRow = { name: string; status: string; shipment_date: string; customer_name: string | null; carrier: string | null; tracking_no: string | null; total_parcels: number; total_weight: number; docstatus: number };
+
+function shipmentTone(status: string) {
+  if (status === "Delivered") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (status === "Cancelled") return "border-rose-200 bg-rose-50 text-rose-700";
+  if (status === "Booked" || status === "In Transit") return "border-amber-200 bg-amber-50 text-amber-700";
+  return "border-border bg-muted/40 text-muted-foreground";
+}
+
+function ShipmentsTab() {
+  const [warehouses, setWarehouses] = useState<WarehouseRef[]>([]);
+  const [customers, setCustomers] = useState<Array<{ name: string; customer_name: string }>>([]);
+  const [dns, setDns] = useState<DnRef[]>([]);
+  const [pickup, setPickup] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [carrier, setCarrier] = useState("");
+  const [tracking, setTracking] = useState("");
+  const [trackingUrl, setTrackingUrl] = useState("");
+  const [chosenDns, setChosenDns] = useState<string[]>([]);
+  const [parcels, setParcels] = useState<Parcel[]>([{ length: "", width: "", height: "", weight: "", count: "1" }]);
+  const [list, setList] = useState<ShipmentRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await apiClient.apiCall<{ shipments: ShipmentRow[] }>("colossal_stock.api.logistics.list_shipments", {});
+    setList(r.shipments || []);
+  }, []);
+  useEffect(() => {
+    void load();
+    apiClient.apiCall<WarehouseRef[]>("colossal_stock.api.items.warehouses", {}).then((r) => setWarehouses(r || [])).catch(() => setWarehouses([]));
+    apiClient.apiCall<{ customers: Array<{ name: string; customer_name: string }> }>("colossal_stock.api.pos.customers", {}).then((r) => setCustomers(r.customers || [])).catch(() => setCustomers([]));
+    apiClient.apiCall<{ delivery_notes: DnRef[] }>("colossal_stock.api.logistics.shippable_delivery_notes", {}).then((r) => setDns(r.delivery_notes || [])).catch(() => setDns([]));
+  }, [load]);
+
+  const toggleDn = (name: string) => setChosenDns((c) => (c.includes(name) ? c.filter((x) => x !== name) : [...c, name]));
+  const setParcel = (i: number, patch: Partial<Parcel>) => setParcels((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const addParcel = () => setParcels((ps) => [...ps, { length: "", width: "", height: "", weight: "", count: "1" }]);
+  const removeParcel = (i: number) => setParcels((ps) => (ps.length > 1 ? ps.filter((_, j) => j !== i) : ps));
+
+  const book = async () => {
+    if (!pickup) return setErr("Choose where the shipment leaves from.");
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const parcelPayload = parcels.filter((p) => Number(p.weight) > 0 || Number(p.count) > 0).map((p) => ({
+        length: Number(p.length) || 0, width: Number(p.width) || 0, height: Number(p.height) || 0, weight: Number(p.weight) || 0, count: Number(p.count) || 1,
+      }));
+      const r = await apiClient.apiCall<{ name: string }>("colossal_stock.api.logistics.create_shipment", {
+        pickup_warehouse: pickup, customer: customer || undefined, carrier: carrier || undefined,
+        tracking_no: tracking || undefined, tracking_url: trackingUrl || undefined,
+        delivery_notes: JSON.stringify(chosenDns.map((d) => ({ delivery_note: d }))),
+        parcels: JSON.stringify(parcelPayload),
+      });
+      setMsg(`Booked — ${r.name}`);
+      setCarrier(""); setTracking(""); setTrackingUrl(""); setChosenDns([]); setParcels([{ length: "", width: "", height: "", weight: "", count: "1" }]);
+      void load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't book the shipment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setStatus = async (name: string, status: string) => {
+    await apiClient.apiCall("colossal_stock.api.logistics.set_shipment_status", { name, status });
+    void load();
+  };
+  const cancelShipment = async (name: string) => {
+    await apiClient.apiCall("colossal_stock.api.logistics.cancel_shipment", { name });
+    void load();
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">Hand one or more deliveries to a carrier, with tracking and parcel details.</p>
+      <div className="rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <WarehousePick value={pickup} onChange={setPickup} warehouses={warehouses} label="Leaving from" />
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Customer (optional)
+            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className="h-9 w-52 rounded-lg border border-border bg-card px-2 text-sm">
+              <option value="">—</option>
+              {customers.map((c) => <option key={c.name} value={c.name}>{c.customer_name}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Carrier<Input value={carrier} onChange={(e) => setCarrier(e.target.value)} className="h-9 w-40" placeholder="e.g. DHL" /></label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Tracking number<Input value={tracking} onChange={(e) => setTracking(e.target.value)} className="h-9 w-44" /></label>
+          <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">Tracking link<Input value={trackingUrl} onChange={(e) => setTrackingUrl(e.target.value)} className="h-9" placeholder="https://…" /></label>
+        </div>
+
+        {dns.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Deliveries in this shipment</p>
+            <div className="flex flex-wrap gap-2">
+              {dns.map((d) => {
+                const on = chosenDns.includes(d.name);
+                return (
+                  <button type="button" key={d.name} onClick={() => toggleDn(d.name)} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${on ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:bg-muted/40"}`}>
+                    {d.name} · {d.customer_name || "—"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4">
+          <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Parcels</p>
+          <div className="flex flex-col gap-2">
+            {parcels.map((p, i) => (
+              <div key={i} className="flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">L (cm)<Input type="number" value={p.length} onChange={(e) => setParcel(i, { length: e.target.value })} className="h-8 w-20" /></label>
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">W (cm)<Input type="number" value={p.width} onChange={(e) => setParcel(i, { width: e.target.value })} className="h-8 w-20" /></label>
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">H (cm)<Input type="number" value={p.height} onChange={(e) => setParcel(i, { height: e.target.value })} className="h-8 w-20" /></label>
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">Weight (kg)<Input type="number" value={p.weight} onChange={(e) => setParcel(i, { weight: e.target.value })} className="h-8 w-24" /></label>
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">Count<Input type="number" value={p.count} onChange={(e) => setParcel(i, { count: e.target.value })} className="h-8 w-20" /></label>
+                <button type="button" onClick={() => removeParcel(i)} className="mb-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+              </div>
+            ))}
+            <button type="button" onClick={addParcel} className="self-start text-xs font-medium text-primary hover:underline">+ Add parcel</button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-3">
+          <Button onClick={book} disabled={busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Ship className="mr-1.5 h-4 w-4" />}Book shipment</Button>
+          <Toast msg={err} error />
+          <Toast msg={msg} />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <th className="px-4 py-2.5">Shipment</th>
+              <th className="px-4 py-2.5">To</th>
+              <th className="px-4 py-2.5">Carrier</th>
+              <th className="px-4 py-2.5">Tracking</th>
+              <th className="px-4 py-2.5">Status</th>
+              <th className="px-4 py-2.5 text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.length === 0 ? (
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No shipments yet.</td></tr>
+            ) : (
+              list.map((s) => (
+                <tr key={s.name} className={`border-b last:border-0 hover:bg-muted/30 ${s.docstatus === 2 ? "opacity-50" : ""}`}>
+                  <td className="px-4 py-2.5 font-medium text-foreground">{s.name}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{s.customer_name || "—"}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{s.carrier || "—"}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{s.tracking_no || "—"}</td>
+                  <td className="px-4 py-2.5"><span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${shipmentTone(s.status)}`}>{s.status}</span></td>
+                  <td className="px-4 py-2.5 text-right">
+                    {s.docstatus === 1 && s.status !== "Cancelled" && (
+                      <div className="flex items-center justify-end gap-2">
+                        {s.status !== "In Transit" && s.status !== "Delivered" && <button type="button" onClick={() => setStatus(s.name, "In Transit")} className="text-xs text-primary hover:underline">Mark sent</button>}
+                        {s.status !== "Delivered" && <button type="button" onClick={() => setStatus(s.name, "Delivered")} className="text-xs text-emerald-700 hover:underline">Mark delivered</button>}
+                        <button type="button" onClick={() => cancelShipment(s.name)} className="text-xs text-destructive hover:underline">Cancel</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -1,15 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Settings2, Loader2, Check, Wand2 } from "lucide-react";
+import { Settings2, Loader2, Check, Wand2, RotateCw, ClipboardList } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
+import { PageHero } from "@/components/stock/ui";
 
 type Settings = {
   default_valuation_method: string;
   allow_negative_stock: 0 | 1 | boolean;
   auto_create_uom: 0 | 1 | boolean;
   default_warehouse: string | null;
+  auto_reorder_enabled: 0 | 1 | boolean;
+  auto_reorder_submit: 0 | 1 | boolean;
+  auto_reorder_warehouse: string | null;
   perpetual_inventory: 0 | 1 | boolean;
   company: string | null;
   cost_center: string | null;
@@ -21,6 +25,7 @@ type Settings = {
 type WarehouseRef = { name: string; warehouse_name: string };
 type Company = { name: string; company_name: string; default_currency: string };
 type Account = { name: string; account_name: string; root_type: string; account_type: string };
+type Shortfall = { item: string; item_name: string; uom: string; projected: number; reorder_level: number; suggested_qty: number };
 
 const ACCOUNT_FIELDS: Array<{ key: keyof Settings; label: string; hint: string }> = [
   { key: "stock_account", label: "Stock on hand (asset)", hint: "What your stock is worth sits here." },
@@ -39,6 +44,11 @@ export default function StockSettingsPage() {
   const [settingUp, setSettingUp] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Shortfall[] | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [reorderMsg, setReorderMsg] = useState<string | null>(null);
+  const [reorderErr, setReorderErr] = useState<string | null>(null);
 
   const loadScoped = useCallback(async (company: string | null) => {
     if (!company) { setAccounts([]); setCostCenters([]); return; }
@@ -55,7 +65,7 @@ export default function StockSettingsPage() {
       setS(r);
       if (r.company) void loadScoped(r.company);
     });
-    apiClient.apiCall<{ warehouses: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 }).then((r) => setWarehouses(r.warehouses || []));
+    apiClient.apiCall<{ rows: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 }).then((r) => setWarehouses(r.rows || []));
     apiClient.apiCall<{ companies: Company[] }>("colossal_stock.api.settings.companies", {}).then((r) => setCompanies(r.companies || []));
   }, [loadScoped]);
 
@@ -71,6 +81,9 @@ export default function StockSettingsPage() {
         allow_negative_stock: bool(s.allow_negative_stock) ? 1 : 0,
         auto_create_uom: bool(s.auto_create_uom) ? 1 : 0,
         default_warehouse: s.default_warehouse || "",
+        auto_reorder_enabled: bool(s.auto_reorder_enabled) ? 1 : 0,
+        auto_reorder_submit: bool(s.auto_reorder_submit) ? 1 : 0,
+        auto_reorder_warehouse: s.auto_reorder_warehouse || "",
         perpetual_inventory: bool(s.perpetual_inventory) ? 1 : 0,
         company: s.company || "",
         cost_center: s.cost_center || "",
@@ -104,6 +117,35 @@ export default function StockSettingsPage() {
     }
   };
 
+  const loadPreview = async () => {
+    setPreviewing(true); setReorderErr(null); setReorderMsg(null);
+    try {
+      const r = await apiClient.apiCall<{ shortfalls: Shortfall[] }>("colossal_stock.api.settings.reorder_preview", {});
+      setPreview(r.shortfalls || []);
+    } catch (e) {
+      setReorderErr(e instanceof Error ? e.message : "Couldn't check reorder levels.");
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const runReorder = async () => {
+    setRunning(true); setReorderErr(null); setReorderMsg(null);
+    try {
+      const r = await apiClient.apiCall<{ name: string | null; count: number; status?: string }>("colossal_stock.api.settings.run_auto_reorder", {});
+      if (!r.count) {
+        setReorderMsg("Nothing is below its reorder level right now.");
+      } else {
+        setReorderMsg(`Created a purchase request for ${r.count} item${r.count === 1 ? "" : "s"}${r.name ? ` (${r.name})` : ""}.`);
+      }
+      setPreview(null);
+    } catch (e) {
+      setReorderErr(e instanceof Error ? e.message : "Couldn't raise the reorder request.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
   if (!s) {
     return <div className="grid h-64 place-items-center text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   }
@@ -112,15 +154,11 @@ export default function StockSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
-          <Settings2 className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Stock settings</h1>
-          <p className="text-sm text-muted-foreground">How stock is costed, whether it can go below zero, and keeping your accounts in step</p>
-        </div>
-      </div>
+      <PageHero
+        title="Stock settings"
+        subtitle="How stock is costed, whether it can go below zero, and keeping your accounts in step"
+        icon={Settings2}
+      />
 
       {/* Operational */}
       <section className="rounded-xl border bg-card p-5">
@@ -128,7 +166,7 @@ export default function StockSettingsPage() {
         <div className="grid gap-5 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Default costing method
-            <select value={s.default_valuation_method || "FIFO"} onChange={(e) => set({ default_valuation_method: e.target.value })} className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
+            <select value={s.default_valuation_method || "FIFO"} onChange={(e) => set({ default_valuation_method: e.target.value })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
               <option value="FIFO">FIFO — oldest cost first</option>
               <option value="Moving Average">Moving Average — blended cost</option>
             </select>
@@ -136,7 +174,7 @@ export default function StockSettingsPage() {
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Default warehouse
-            <select value={s.default_warehouse || ""} onChange={(e) => set({ default_warehouse: e.target.value || null })} className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
+            <select value={s.default_warehouse || ""} onChange={(e) => set({ default_warehouse: e.target.value || null })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
               <option value="">—</option>
               {warehouses.map((w) => (<option key={w.name} value={w.name}>{w.warehouse_name}</option>))}
             </select>
@@ -149,6 +187,74 @@ export default function StockSettingsPage() {
           <Toggle checked={bool(s.auto_create_uom)} onChange={(v) => set({ auto_create_uom: v ? 1 : 0 })}
             label="Create new units automatically"
             hint="Typing a new unit name (e.g. “Crate”) creates it on the spot." />
+        </div>
+      </section>
+
+      {/* Automatic reordering */}
+      <section className="rounded-xl border bg-card p-5">
+        <h2 className="mb-1 text-sm font-semibold text-foreground">Automatic reordering</h2>
+        <p className="mb-4 text-xs text-muted-foreground">Each day, create a purchase request for items that have fallen to their reorder level, so you don&apos;t run out.</p>
+        <div className="flex flex-col gap-3">
+          <Toggle checked={bool(s.auto_reorder_enabled)} onChange={(v) => set({ auto_reorder_enabled: v ? 1 : 0 })}
+            label="Raise purchase requests automatically"
+            hint="Each day, create a purchase request for items that have fallen to their reorder level." />
+          {bool(s.auto_reorder_enabled) && (
+            <div className="flex flex-col gap-5 border-t pt-5">
+              <Toggle checked={bool(s.auto_reorder_submit)} onChange={(v) => set({ auto_reorder_submit: v ? 1 : 0 })}
+                label="Confirm the request automatically"
+                hint="Off: the request waits as a draft for someone to review." />
+              <label className="flex max-w-sm flex-col gap-1 text-xs text-muted-foreground">
+                Request stock for warehouse
+                <select value={s.auto_reorder_warehouse || ""} onChange={(e) => set({ auto_reorder_warehouse: e.target.value || null })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
+                  <option value="">Use the default warehouse</option>
+                  {warehouses.map((w) => (<option key={w.name} value={w.name}>{w.warehouse_name}</option>))}
+                </select>
+                <span className="text-[11px]">Where the requested stock should land.</span>
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 border-t pt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={loadPreview} disabled={previewing}>
+              {previewing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <ClipboardList className="mr-1.5 h-4 w-4" />}Check what&apos;s low
+            </Button>
+            <Button size="sm" onClick={runReorder} disabled={running}>
+              {running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RotateCw className="mr-1.5 h-4 w-4" />}Run reorder now
+            </Button>
+            {reorderErr && <p className="text-xs text-destructive">{reorderErr}</p>}
+            {reorderMsg && <p className="text-xs text-emerald-600">{reorderMsg}</p>}
+          </div>
+
+          {preview && (
+            preview.length === 0 ? (
+              <p className="mt-3 text-xs text-muted-foreground">Nothing is below its reorder level right now.</p>
+            ) : (
+              <div className="mt-3 overflow-hidden rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Item</th>
+                      <th className="px-3 py-2 text-right font-medium">On hand</th>
+                      <th className="px-3 py-2 text-right font-medium">Reorder at</th>
+                      <th className="px-3 py-2 text-right font-medium">Would request</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.map((r) => (
+                      <tr key={r.item} className="border-t">
+                        <td className="px-3 py-2 text-foreground">{r.item_name}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{r.projected} {r.uom}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{r.reorder_level} {r.uom}</td>
+                        <td className="px-3 py-2 text-right font-medium tabular-nums text-foreground">{r.suggested_qty} {r.uom}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
         </div>
       </section>
 
@@ -165,14 +271,14 @@ export default function StockSettingsPage() {
             <div className="grid gap-5 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Company
-                <select value={s.company || ""} onChange={(e) => { const c = e.target.value || null; set({ company: c }); void loadScoped(c); }} className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
+                <select value={s.company || ""} onChange={(e) => { const c = e.target.value || null; set({ company: c }); void loadScoped(c); }} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
                   <option value="">Choose a company…</option>
                   {companies.map((c) => (<option key={c.name} value={c.name}>{c.company_name}</option>))}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Cost centre
-                <select value={s.cost_center || ""} onChange={(e) => set({ cost_center: e.target.value || null })} className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
+                <select value={s.cost_center || ""} onChange={(e) => set({ cost_center: e.target.value || null })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
                   <option value="">Choose…</option>
                   {costCenters.map((c) => (<option key={c} value={c}>{c}</option>))}
                 </select>
@@ -192,7 +298,7 @@ export default function StockSettingsPage() {
               {ACCOUNT_FIELDS.map((f) => (
                 <label key={f.key} className="flex flex-col gap-1 text-xs text-muted-foreground">
                   {f.label}
-                  <select value={(s[f.key] as string) || ""} onChange={(e) => set({ [f.key]: e.target.value || null } as Partial<Settings>)} className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground">
+                  <select value={(s[f.key] as string) || ""} onChange={(e) => set({ [f.key]: e.target.value || null } as Partial<Settings>)} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
                     <option value="">Choose an account…</option>
                     {accounts.map((a) => (<option key={a.name} value={a.name}>{a.name}</option>))}
                   </select>

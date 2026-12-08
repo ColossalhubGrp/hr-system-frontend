@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Boxes, Loader2, Plus, Trash2, Repeat2, Coins, ClipboardCheck, MapPin, RefreshCw } from "lucide-react";
+import { Boxes, Loader2, Plus, Trash2, Repeat2, Coins, ClipboardCheck, MapPin, RefreshCw, Tags, Send } from "lucide-react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHero, SegmentedTabs } from "@/components/stock/ui";
 
-type Tab = "repack" | "landed" | "quality" | "putaway";
+type Tab = "repack" | "landed" | "quality" | "putaway" | "whtypes" | "transit";
 
 type ItemRef = { name: string; item_code: string; item_name: string; stock_uom: string; standard_rate: number };
 type WarehouseRef = { name: string; warehouse_name: string };
@@ -17,6 +18,8 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Boxes }> = [
   { id: "landed", label: "Add delivery costs", icon: Coins },
   { id: "quality", label: "Quality checks", icon: ClipboardCheck },
   { id: "putaway", label: "Storage rules", icon: MapPin },
+  { id: "whtypes", label: "Warehouse types", icon: Tags },
+  { id: "transit", label: "In transit", icon: Send },
 ];
 
 export default function StockOperationsPage() {
@@ -30,46 +33,27 @@ export default function StockOperationsPage() {
       .then((r) => setItems(r.items || []))
       .catch(() => setItems([]));
     apiClient
-      .apiCall<{ warehouses: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 })
-      .then((r) => setWarehouses(r.warehouses || []))
+      .apiCall<{ rows: WarehouseRef[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 })
+      .then((r) => setWarehouses(r.rows || []))
       .catch(() => setWarehouses([]));
   }, []);
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
-          <Boxes className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Warehouse operations</h1>
-          <p className="text-sm text-muted-foreground">Repack and assemble goods, fold in delivery costs, record quality checks and set storage rules</p>
-        </div>
-      </div>
+      <PageHero
+        title="Warehouse operations"
+        subtitle="Repack and assemble goods, fold in delivery costs, record quality checks and set storage rules"
+        icon={Boxes}
+      />
 
-      <div className="flex flex-wrap gap-1.5">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                tab === t.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === "repack" && <RepackTab items={items} warehouses={warehouses} />}
       {tab === "landed" && <LandedTab />}
       {tab === "quality" && <QualityTab items={items} />}
       {tab === "putaway" && <PutawayTab items={items} warehouses={warehouses} />}
+      {tab === "whtypes" && <WarehouseTypesTab />}
+      {tab === "transit" && <TransitTab />}
     </div>
   );
 }
@@ -87,7 +71,7 @@ function WarehousePick({ value, onChange, warehouses, label }: { value: string; 
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       {label}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
         <option value="">Choose…</option>
         {warehouses.map((w) => (
           <option key={w.name} value={w.name}>{w.warehouse_name}</option>
@@ -173,12 +157,12 @@ function RepackTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareho
               <select
                 value={l.entry_type}
                 onChange={(e) => setLine(i, { entry_type: e.target.value as RepackLine["entry_type"] })}
-                className="h-9 w-32 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-32 rounded-lg border border-border bg-card px-2 text-sm"
               >
                 <option value="Consumed">Used up</option>
                 <option value="Produced">Made</option>
               </select>
-              <select value={l.item} onChange={(e) => pickItem(i, e.target.value)} className="h-9 min-w-56 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+              <select value={l.item} onChange={(e) => pickItem(i, e.target.value)} className="h-9 min-w-56 flex-1 rounded-lg border border-border bg-card px-2 text-sm">
                 <option value="">Choose an item…</option>
                 {items.map((it) => (
                   <option key={it.name} value={it.name}>{it.item_code} — {it.item_name}</option>
@@ -186,7 +170,7 @@ function RepackTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareho
               </select>
               <Input value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} inputMode="decimal" placeholder="Qty" className="w-20 text-right" />
               {l.uoms.length > 1 ? (
-                <select value={l.uom} onChange={(e) => setLine(i, { uom: e.target.value })} className="h-9 w-24 rounded-md border border-input bg-background px-1.5 text-sm">
+                <select value={l.uom} onChange={(e) => setLine(i, { uom: e.target.value })} className="h-9 w-24 rounded-lg border border-border bg-card px-1.5 text-sm">
                   {l.uoms.map((u) => (
                     <option key={u.uom} value={u.uom}>{u.uom}{u.conversion_factor !== 1 ? ` (×${u.conversion_factor})` : ""}</option>
                   ))}
@@ -272,7 +256,7 @@ function LandedTab() {
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Goods receipt
-            <select value={receipt} onChange={(e) => setReceipt(e.target.value)} className="h-9 w-72 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={receipt} onChange={(e) => setReceipt(e.target.value)} className="h-9 w-72 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">Choose a receipt…</option>
               {receipts.map((r) => (
                 <option key={r.name} value={r.name}>{r.name} — {r.supplier || "no supplier"} ({r.posting_date})</option>
@@ -281,7 +265,7 @@ function LandedTab() {
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Spread the cost
-            <select value={distributeBy} onChange={(e) => setDistributeBy(e.target.value as "By Amount" | "By Qty")} className="h-9 w-48 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={distributeBy} onChange={(e) => setDistributeBy(e.target.value as "By Amount" | "By Qty")} className="h-9 w-48 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="By Amount">By item value</option>
               <option value="By Qty">By quantity</option>
             </select>
@@ -364,7 +348,7 @@ function QualityTab({ items }: { items: ItemRef[] }) {
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Item checked
-            <select value={item} onChange={(e) => setItem(e.target.value)} className="h-9 w-72 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={item} onChange={(e) => setItem(e.target.value)} className="h-9 w-72 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">Choose an item…</option>
               {items.map((it) => (
                 <option key={it.name} value={it.name}>{it.item_code} — {it.item_name}</option>
@@ -373,7 +357,7 @@ function QualityTab({ items }: { items: ItemRef[] }) {
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Overall result
-            <select value={effectiveStatus} disabled={anyRejected} onChange={(e) => setStatus(e.target.value as "Accepted" | "Rejected")} className="h-9 w-40 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60">
+            <select value={effectiveStatus} disabled={anyRejected} onChange={(e) => setStatus(e.target.value as "Accepted" | "Rejected")} className="h-9 w-40 rounded-lg border border-border bg-card px-2 text-sm disabled:opacity-60">
               <option value="Accepted">Passed</option>
               <option value="Rejected">Failed</option>
             </select>
@@ -386,7 +370,7 @@ function QualityTab({ items }: { items: ItemRef[] }) {
               <Input value={r.parameter} onChange={(e) => setReadings((cur) => cur.map((x, j) => (j === i ? { ...x, parameter: e.target.value } : x)))} placeholder="What you checked (e.g. weight)" className="min-w-44 flex-1" />
               <Input value={r.acceptance_criteria} onChange={(e) => setReadings((cur) => cur.map((x, j) => (j === i ? { ...x, acceptance_criteria: e.target.value } : x)))} placeholder="Expected" className="w-32" />
               <Input value={r.reading} onChange={(e) => setReadings((cur) => cur.map((x, j) => (j === i ? { ...x, reading: e.target.value } : x)))} placeholder="Found" className="w-28" />
-              <select value={r.result} onChange={(e) => setReadings((cur) => cur.map((x, j) => (j === i ? { ...x, result: e.target.value as Reading["result"] } : x)))} className="h-9 w-28 rounded-md border border-input bg-background px-1.5 text-sm">
+              <select value={r.result} onChange={(e) => setReadings((cur) => cur.map((x, j) => (j === i ? { ...x, result: e.target.value as Reading["result"] } : x)))} className="h-9 w-28 rounded-lg border border-border bg-card px-1.5 text-sm">
                 <option value="Accepted">Pass</option>
                 <option value="Rejected">Fail</option>
               </select>
@@ -499,7 +483,7 @@ function PutawayTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Item
-            <select value={item} onChange={(e) => setItem(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={item} onChange={(e) => setItem(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">Choose an item…</option>
               {items.map((it) => (
                 <option key={it.name} value={it.name}>{it.item_code} — {it.item_name}</option>
@@ -558,7 +542,7 @@ function PutawayTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Item arriving
-            <select value={sugItem} onChange={(e) => setSugItem(e.target.value)} className="h-9 w-56 rounded-md border border-input bg-background px-2 text-sm">
+            <select value={sugItem} onChange={(e) => setSugItem(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
               <option value="">Choose an item…</option>
               {items.map((it) => (
                 <option key={it.name} value={it.name}>{it.item_code} — {it.item_name}</option>
@@ -589,6 +573,231 @@ function PutawayTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
       </div>
     </div>
   );
+}
+
+// ── Warehouse types ───────────────────────────────────────────────────
+type WhType = { name: string; warehouse_type_name: string; description: string | null; disabled: 0 | 1 };
+type WhRow = { name: string; warehouse_name: string; company: string | null; disabled: 0 | 1; warehouse_type: string | null; is_transit: 0 | 1 };
+
+function WarehouseTypesTab() {
+  const [types, setTypes] = useState<WhType[]>([]);
+  const [rows, setRows] = useState<WhRow[]>([]);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [savingWh, setSavingWh] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [t, w] = await Promise.all([
+      apiClient.apiCall<{ warehouse_types: WhType[] }>("colossal_stock.api.catalog.list_warehouse_types", { include_disabled: 1 }),
+      apiClient.apiCall<{ rows: WhRow[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 }),
+    ]);
+    setTypes(t.warehouse_types || []);
+    setRows(w.rows || []);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const activeTypes = types.filter((t) => !t.disabled);
+
+  const add = async () => {
+    if (!name.trim()) return setErr("Give the warehouse type a name.");
+    setBusy(true); setErr(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.catalog.create_warehouse_type", { warehouse_type_name: name.trim(), description: desc || undefined });
+      setName(""); setDesc("");
+      void load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't add the type.");
+    } finally { setBusy(false); }
+  };
+  const toggleType = async (t: WhType) => {
+    await apiClient.apiCall("colossal_stock.api.catalog.set_warehouse_type_disabled", { name: t.name, disabled: t.disabled ? 0 : 1 });
+    void load();
+  };
+  const saveWh = async (r: WhRow, patch: Partial<Pick<WhRow, "warehouse_type" | "is_transit">>) => {
+    const next = { ...r, ...patch };
+    setRows((cur) => cur.map((x) => (x.name === r.name ? next : x)));
+    setSavingWh(r.name);
+    try {
+      await apiClient.apiCall("colossal_stock.api.stock.update_warehouse", {
+        name: r.name, warehouse_type: next.warehouse_type || "", is_transit: next.is_transit,
+      });
+    } catch {
+      void load();
+    } finally { setSavingWh(null); }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="rounded-xl border bg-card p-4">
+        <p className="mb-3 text-sm text-muted-foreground">Group your warehouses by what they&apos;re for — a shop floor, a store room, goods in transit, a rejects bay. Then tag each warehouse below.</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Type name
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Store room" className="w-56" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Description (optional)
+            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="What it&apos;s used for" className="w-64" />
+          </label>
+          <Button onClick={add} disabled={busy}>{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}Add type</Button>
+        </div>
+        <Toast msg={err} error />
+        {types.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {types.map((t) => (
+              <span key={t.name} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${t.disabled ? "opacity-50" : ""}`}>
+                <span className="font-medium text-foreground">{t.warehouse_type_name}</span>
+                <button type="button" onClick={() => toggleType(t)} className="text-muted-foreground hover:text-primary">
+                  {t.disabled ? "Enable" : "Disable"}
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <th className="px-4 py-2.5">Warehouse</th>
+              <th className="px-4 py-2.5">Type</th>
+              <th className="px-4 py-2.5">Goods in transit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr><td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">No warehouses yet.</td></tr>
+            ) : (
+              rows.map((r) => (
+                <tr key={r.name} className="border-b last:border-0 hover:bg-muted/30">
+                  <td className="px-4 py-2.5 font-medium text-foreground">
+                    {r.warehouse_name}
+                    {savingWh === r.name && <Loader2 className="ml-2 inline h-3 w-3 animate-spin text-muted-foreground" />}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <select
+                      value={r.warehouse_type || ""}
+                      onChange={(e) => saveWh(r, { warehouse_type: e.target.value || null })}
+                      className="h-9 w-48 rounded-lg border border-border bg-card px-2 text-sm"
+                    >
+                      <option value="">—</option>
+                      {activeTypes.map((t) => (
+                        <option key={t.name} value={t.name}>{t.warehouse_type_name}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={!!r.is_transit}
+                        onChange={(e) => saveWh(r, { is_transit: e.target.checked ? 1 : 0 })}
+                        className="h-4 w-4 rounded border-border"
+                      />
+                      Holds goods on their way elsewhere
+                    </label>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── In transit ────────────────────────────────────────────────────────
+type TransitRow = { name: string; posting_date: string; source_warehouse: string; target_warehouse: string; total_amount: number };
+
+function TransitTab() {
+  const [rows, setRows] = useState<TransitRow[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseRef[]>([]);
+  const [dest, setDest] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await apiClient.apiCall<{ in_transit: TransitRow[] }>("colossal_stock.api.logistics.list_in_transit", {});
+    setRows(r.in_transit || []);
+    setLoading(false);
+  }, []);
+  useEffect(() => {
+    void load();
+    apiClient.apiCall<WarehouseRef[]>("colossal_stock.api.items.warehouses", {})
+      .then((r) => setWarehouses(r || []))
+      .catch(() => setWarehouses([]));
+  }, [load]);
+
+  const whName = (w: string) => warehouses.find((x) => x.name === w)?.warehouse_name || w;
+
+  const receive = async (row: TransitRow) => {
+    const target = dest[row.name];
+    if (!target) return setErr("Pick where the goods have arrived.");
+    setBusy(row.name); setErr(null); setMsg(null);
+    try {
+      await apiClient.apiCall("colossal_stock.api.logistics.receive_transit", { source_movement: row.name, target_warehouse: target });
+      setMsg(`Received into ${whName(target)}.`);
+      void load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't receive the goods.");
+    } finally { setBusy(null); }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="rounded-xl border bg-card p-4">
+        <p className="text-sm text-muted-foreground">These goods have left one warehouse and are on their way to another. Receiving them finishes the move and puts them on the shelf at their destination.</p>
+        <div className="mt-2 flex items-center gap-3"><Toast msg={err} error /><Toast msg={msg} /></div>
+      </div>
+
+      {loading ? (
+        <Spin />
+      ) : rows.length === 0 ? (
+        <div className="rounded-xl border bg-card px-4 py-10 text-center text-muted-foreground">Nothing in transit right now.</div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {rows.map((r) => (
+            <div key={r.name} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+              <div className="min-w-0">
+                <p className="font-medium text-foreground">{whName(r.source_warehouse)} → {whName(r.target_warehouse)}</p>
+                <p className="text-xs text-muted-foreground">Sent {r.posting_date} · value US$ {Number(r.total_amount).toFixed(2)}</p>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  Arrived at
+                  <select
+                    value={dest[r.name] || ""}
+                    onChange={(e) => setDest((cur) => ({ ...cur, [r.name]: e.target.value }))}
+                    className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm"
+                  >
+                    <option value="">Choose a warehouse…</option>
+                    {warehouses.filter((w) => w.name !== r.target_warehouse).map((w) => (
+                      <option key={w.name} value={w.name}>{w.warehouse_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <Button onClick={() => receive(r)} disabled={busy === r.name}>
+                  {busy === r.name ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <PackageCheckIcon />}
+                  Receive
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PackageCheckIcon() {
+  return <ClipboardCheck className="mr-1.5 h-4 w-4" />;
 }
 
 // ── Shared cancellable document list ──────────────────────────────────

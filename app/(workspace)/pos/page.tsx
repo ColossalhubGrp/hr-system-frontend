@@ -31,7 +31,7 @@ import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ProductThumb } from "@/components/stock/ui";
+import { ProductThumb, HeroButton } from "@/components/stock/ui";
 
 type Shift = {
   name: string;
@@ -568,9 +568,9 @@ export default function PosPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/60 px-6 py-3 backdrop-blur">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-3">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-ink-800 to-ink-600 text-white shadow-sm">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary">
             <Store className="h-5 w-5" />
           </span>
           <div>
@@ -580,36 +580,36 @@ export default function PosPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {parkedCount > 0 && (
-            <Button variant="outline" size="sm" onClick={() => setShowParked(true)}>
-              <Layers className="mr-1.5 h-4 w-4" />
+            <HeroButton onClick={() => setShowParked(true)}>
+              <Layers className="h-4 w-4" />
               Parked · {parkedCount}
-            </Button>
+            </HeroButton>
           )}
-          <Button variant="outline" size="sm" onClick={() => setShowReceipts(true)}>
-            <History className="mr-1.5 h-4 w-4" />
+          <HeroButton onClick={() => setShowReceipts(true)}>
+            <History className="h-4 w-4" />
             Receipts
-          </Button>
+          </HeroButton>
           {shift ? (
             <>
-              <span className="hidden items-center gap-1.5 rounded-full border border-green-200 bg-green-50 px-2.5 py-1.5 text-xs font-semibold text-green-700 dark:bg-emerald-950/40 dark:text-emerald-300 sm:flex">
+              <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:flex">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-green-500" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
                 </span>
                 Till open · {money(currency, shift.net_sales)} · {shift.receipt_count} sale{shift.receipt_count === 1 ? "" : "s"}
               </span>
-              <Button variant="outline" size="sm" onClick={() => setShowCloseTill(true)}>
-                <DoorClosed className="mr-1.5 h-4 w-4" />
+              <HeroButton onClick={() => setShowCloseTill(true)}>
+                <DoorClosed className="h-4 w-4" />
                 Close till
-              </Button>
+              </HeroButton>
             </>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => setShowOpenTill(true)}>
-              <DoorOpen className="mr-1.5 h-4 w-4" />
+            <HeroButton variant="primary" onClick={() => setShowOpenTill(true)}>
+              <DoorOpen className="h-4 w-4" />
               Open till
-            </Button>
+            </HeroButton>
           )}
           <select
             value={warehouse}
@@ -618,7 +618,7 @@ export default function PosPage() {
               setWarehouse(e.target.value);
               void loadProducts(e.target.value, search, category);
             }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+            className="h-9 rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground focus-ring disabled:opacity-60"
           >
             {boot.warehouses.map((w) => (
               <option key={w.name} value={w.name}>

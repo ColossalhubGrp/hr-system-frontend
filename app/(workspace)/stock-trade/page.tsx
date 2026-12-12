@@ -174,7 +174,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
   const [supplier, setSupplier] = useState("");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
-  const [list, setList] = useState<Array<{ name: string; supplier: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
+  const [list, setList] = useState<Array<{ name: string; supplier: string | null; supplier_name: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -233,7 +233,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList rows={list.map((r) => ({ name: r.name, meta: r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList rows={list.map((r) => ({ name: r.name, meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }

@@ -219,7 +219,13 @@ export default function PosPage() {
   }, []);
 
   const loadProducts = useCallback(async (wh: string, q: string, cat = "") => {
-    if (!wh) return;
+    if (!wh) {
+      // No warehouse configured yet (e.g. a fresh site) — don't leave the
+      // product grid spinning forever; show the empty/setup state instead.
+      setProducts([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiClient.apiCall<{ items: Product[] }>(
@@ -727,10 +733,17 @@ export default function PosPage() {
               <div className="grid h-40 place-items-center text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin" />
               </div>
+            ) : !warehouse ? (
+              <div className="grid h-40 place-items-center gap-2 px-6 text-center text-sm text-muted-foreground">
+                <Store className="h-7 w-7 text-ash-400" />
+                <span className="max-w-xs">
+                  No store is set up yet. Add a warehouse and some items under <span className="font-medium text-foreground">Items &amp; stock</span>, then receive stock in <span className="font-medium text-foreground">Goods in &amp; out</span> to start selling.
+                </span>
+              </div>
             ) : products.length === 0 ? (
               <div className="grid h-40 place-items-center gap-2 text-center text-sm text-muted-foreground">
                 <ShoppingCart className="h-7 w-7 text-ash-400" />
-                No items match.
+                {search || category ? "No items match." : "No items in this store yet. Add them under Items & stock."}
               </div>
             ) : viewMode === "tiles" ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">

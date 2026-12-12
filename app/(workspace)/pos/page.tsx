@@ -1874,6 +1874,9 @@ function TillSettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [saved, setSaved] = useState(false);
   const [health, setHealth] = useState<FiscalHealth | null>(null);
   const [checking, setChecking] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closingDay, setClosingDay] = useState(false);
+  const [dayMsg, setDayMsg] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -1895,6 +1898,29 @@ function TillSettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved:
 
   const set = <K extends keyof TillSettings>(k: K, v: TillSettings[K]) =>
     setS((cur) => (cur ? { ...cur, [k]: v } : cur));
+
+  const closeFiscalDay = async () => {
+    setClosingDay(true);
+    setDayMsg(null);
+    try {
+      const r = await apiClient.apiCall<{ closed: boolean; reason?: string }>(
+        "colossal_stock.point_of_sale.fiscal.close_day_now",
+        {},
+      );
+      setDayMsg(
+        r.closed
+          ? "Fiscal day closed and reported to ZIMRA."
+          : r.reason === "no_open_day"
+            ? "No fiscal day is open — nothing to close."
+            : "Couldn't close the fiscal day. The device may be unreachable.",
+      );
+    } catch {
+      setDayMsg("Couldn't close the fiscal day. Please try again.");
+    } finally {
+      setClosingDay(false);
+      setConfirmClose(false);
+    }
+  };
 
   const checkDevice = async () => {
     setChecking(true);
@@ -2064,6 +2090,31 @@ function TillSettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved:
                 <p className="rounded-md bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
                   Save the device address before checking. If the device is off or unreachable, sales still complete and can be fiscalised later from the receipt.
                 </p>
+                <div className="rounded-lg border p-3">
+                  <p className="text-sm font-medium text-foreground">End-of-day close</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    The day&rsquo;s sales are reported to ZIMRA automatically each night. You can also close the day now, at the end of trading.
+                  </p>
+                  {dayMsg && <p className="mt-2 text-xs text-muted-foreground">{dayMsg}</p>}
+                  <div className="mt-2 flex items-center gap-2">
+                    {confirmClose ? (
+                      <>
+                        <Button size="sm" onClick={closeFiscalDay} disabled={closingDay}>
+                          {closingDay ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+                          Yes, close the day
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setConfirmClose(false)} disabled={closingDay}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button variant="outline" size="sm" onClick={() => { setDayMsg(null); setConfirmClose(true); }}>
+                        <DoorClosed className="mr-1.5 h-4 w-4" />
+                        Close fiscal day now
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 

@@ -97,8 +97,10 @@ function RepackTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareho
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await apiClient.apiCall<{ repacks: typeof list }>("colossal_stock.api.operations.list_repacks", {});
-    setList(r.repacks || []);
+    try {
+      const r = await apiClient.apiCall<{ repacks: typeof list }>("colossal_stock.api.operations.list_repacks", {});
+      setList(r.repacks || []);
+    } catch { setList([]); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -216,8 +218,10 @@ function LandedTab() {
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await apiClient.apiCall<{ landed_costs: typeof list }>("colossal_stock.api.operations.list_landed_costs", {});
-    setList(r.landed_costs || []);
+    try {
+      const r = await apiClient.apiCall<{ landed_costs: typeof list }>("colossal_stock.api.operations.list_landed_costs", {});
+      setList(r.landed_costs || []);
+    } catch { setList([]); }
   }, []);
   useEffect(() => {
     void load();
@@ -314,8 +318,10 @@ function QualityTab({ items }: { items: ItemRef[] }) {
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await apiClient.apiCall<{ inspections: typeof list }>("colossal_stock.api.operations.list_quality_inspections", {});
-    setList(r.inspections || []);
+    try {
+      const r = await apiClient.apiCall<{ inspections: typeof list }>("colossal_stock.api.operations.list_quality_inspections", {});
+      setList(r.inspections || []);
+    } catch { setList([]); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -442,9 +448,11 @@ function PutawayTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await apiClient.apiCall<{ rules: typeof rules }>("colossal_stock.api.operations.list_putaway_rules", {});
-    setRules(r.rules || []);
-    setLoading(false);
+    try {
+      const r = await apiClient.apiCall<{ rules: typeof rules }>("colossal_stock.api.operations.list_putaway_rules", {});
+      setRules(r.rules || []);
+    } catch { setRules([]); }
+    finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -589,12 +597,14 @@ function WarehouseTypesTab() {
   const [savingWh, setSavingWh] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [t, w] = await Promise.all([
-      apiClient.apiCall<{ warehouse_types: WhType[] }>("colossal_stock.api.catalog.list_warehouse_types", { include_disabled: 1 }),
-      apiClient.apiCall<{ rows: WhRow[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 }),
-    ]);
-    setTypes(t.warehouse_types || []);
-    setRows(w.rows || []);
+    try {
+      const [t, w] = await Promise.all([
+        apiClient.apiCall<{ warehouse_types: WhType[] }>("colossal_stock.api.catalog.list_warehouse_types", { include_disabled: 1 }),
+        apiClient.apiCall<{ rows: WhRow[] }>("colossal_stock.api.stock.list_warehouses", { include_disabled: 0 }),
+      ]);
+      setTypes(t.warehouse_types || []);
+      setRows(w.rows || []);
+    } catch { setTypes([]); setRows([]); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -724,9 +734,11 @@ function TransitTab() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await apiClient.apiCall<{ in_transit: TransitRow[] }>("colossal_stock.api.logistics.list_in_transit", {});
-    setRows(r.in_transit || []);
-    setLoading(false);
+    try {
+      const r = await apiClient.apiCall<{ in_transit: TransitRow[] }>("colossal_stock.api.logistics.list_in_transit", {});
+      setRows(r.in_transit || []);
+    } catch { setRows([]); }
+    finally { setLoading(false); }
   }, []);
   useEffect(() => {
     void load();

@@ -50,6 +50,12 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         // Warehouse operations (Layer 12): repack, landed cost, quality
         // inspection, putaway rules + suggestions. Dedicated methods only.
         'colossal_stock.api.operations.',
+        // Catalogue masters: brands, manufacturers, warehouse types, item
+        // alternatives, product bundles. Dedicated whitelisted methods only.
+        'colossal_stock.api.catalog.',
+        // Logistics: packing slips, shipments, in-transit transfers +
+        // receive. Dedicated whitelisted methods only.
+        'colossal_stock.api.logistics.',
         // Stock settings (Layer 13): costing method, negative-stock, perpetual
         // inventory accounts + auto account setup. Dedicated methods only.
         'colossal_stock.api.settings.',

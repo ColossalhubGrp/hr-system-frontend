@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/cn";
-import { publicEnv } from "@/lib/env";
+import { resolveFrappeFileUrl } from "@/lib/frappe/file-url";
 
 const SIZES = {
   sm: "h-8 w-8 text-xs",
@@ -62,14 +62,5 @@ function initials(name: string) {
 }
 
 function resolveAvatarUrl(raw: string | null): string | null {
-  if (!raw) return null;
-  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-  if (raw.startsWith("/")) {
-    try {
-      return new URL(raw, publicEnv.NEXT_PUBLIC_FRAPPE_URL).toString();
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return resolveFrappeFileUrl(raw);
 }

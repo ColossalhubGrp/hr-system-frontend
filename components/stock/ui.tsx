@@ -3,8 +3,8 @@
 import { useRef, useState, useTransition } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Image as ImageIcon, Upload, X, Loader2 } from "lucide-react";
-import { publicEnv } from "@/lib/env";
 import { cn } from "@/lib/cn";
+import { resolveFrappeFileUrl } from "@/lib/frappe/file-url";
 import { uploadProductImage } from "@/app/(workspace)/stock/upload-actions";
 
 /* ──────────────────────────────────────────────────────────────────────
@@ -12,18 +12,10 @@ import { uploadProductImage } from "@/app/(workspace)/stock/upload-actions";
  * ink (navy) primary, mint accent, ash neutrals, rounded-card / rounded-chip.
  * ────────────────────────────────────────────────────────────────────── */
 
-/** Turn a Frappe file path (/files/…) into an absolute URL the browser can load. */
+/** Turn a Frappe file path (/files/…) into a URL the browser can load,
+ *  routed through the tenant-aware file proxy. */
 export function resolveFrappeUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-  if (raw.startsWith("/")) {
-    try {
-      return new URL(raw, publicEnv.NEXT_PUBLIC_FRAPPE_URL).toString();
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return resolveFrappeFileUrl(raw);
 }
 
 function initials(name: string): string {

@@ -2,8 +2,8 @@
 
 import { useRef, useState, useTransition } from "react";
 import { AlertCircle, Image as ImageIcon, Upload, X } from "lucide-react";
-import { publicEnv } from "@/lib/env";
 import { cn } from "@/lib/cn";
+import { resolveFrappeFileUrl } from "@/lib/frappe/file-url";
 import { uploadEmployeeImage } from "@/app/(workspace)/employee/upload-actions";
 
 /**
@@ -208,17 +208,7 @@ function Avatar({
 }
 
 function resolveUrl(raw: string): string | null {
-  if (!raw) return null;
-  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-  if (raw.startsWith("/")) {
-    try {
-      return new URL(raw, publicEnv.NEXT_PUBLIC_FRAPPE_URL).toString();
-    } catch {
-      return null;
-    }
-  }
-  // Treat anything else as junk — show the initials fallback.
-  return null;
+  return resolveFrappeFileUrl(raw);
 }
 
 function initials(name: string): string {

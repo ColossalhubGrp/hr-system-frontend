@@ -27,6 +27,9 @@ import {
   List,
   Printer,
   Eye,
+  Settings,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { apiClient } from "@/lib/recruitment/api-client";
@@ -198,6 +201,7 @@ export default function PosPage() {
   const [showCloseTill, setShowCloseTill] = useState(false);
   const [zReport, setZReport] = useState<ShiftSummary | null>(null);
   const [showReceipts, setShowReceipts] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [refundName, setRefundName] = useState<string | null>(null);
   const [parkedCount, setParkedCount] = useState(0);
   const [showParked, setShowParked] = useState(false);
@@ -386,6 +390,20 @@ export default function PosPage() {
       setShift(s ?? null);
     } catch {
       /* leave shift as-is */
+    }
+  }, []);
+
+  // Re-pull the runtime config after the till settings are saved, so the
+  // currency, tax, payment methods, receipt branding and fiscal flag update
+  // without a full page reload (and without disturbing the open cart).
+  const reloadBoot = useCallback(async () => {
+    try {
+      const b = await apiClient.apiCall<Boot>("colossal_stock.api.pos.boot", {});
+      setBoot(b);
+      setTaxRate(b.tax_rate ?? 0);
+      setRequireShift(!!b.require_shift);
+    } catch {
+      /* keep current config */
     }
   }, []);
 
@@ -594,6 +612,10 @@ export default function PosPage() {
           <HeroButton onClick={() => setShowReceipts(true)}>
             <History className="h-4 w-4" />
             Receipts
+          </HeroButton>
+          <HeroButton onClick={() => setShowSettings(true)}>
+            <Settings className="h-4 w-4" />
+            Settings
           </HeroButton>
           {shift ? (
             <>
@@ -1007,6 +1029,9 @@ export default function PosPage() {
             setRefundName(name);
           }}
         />
+      )}
+      {showSettings && (
+        <TillSettingsModal onClose={() => setShowSettings(false)} onSaved={reloadBoot} />
       )}
       {refundName && (
         <RefundModal
@@ -1756,6 +1781,309 @@ function Modal({
           <h2 className="text-lg font-semibold text-foreground">{title}</h2>
         </div>
         {children}
+      </div>
+    </div>
+  );
+}
+
+type TillSettings = {
+  default_warehouse: string | null;
+  currency: string;
+  default_tax_rate: number | string;
+  selling_price_list: string | null;
+  payment_methods: string;
+  receipt_header: string | null;
+  receipt_footer: string | null;
+  require_shift: boolean;
+  loyalty_enabled: boolean;
+  loyalty_earn_rate: number | string;
+  loyalty_redeem_value: number | string;
+  enable_fiscalisation: boolean;
+  fiscal_mode: string;
+  fiscal_sidecar_url: string;
+  warehouses: Array<{ name: string; warehouse_name: string }>;
+  price_lists: string[];
+  fiscal_modes: string[];
+};
+
+type FiscalHealth = { enabled: boolean; reachable: boolean; mode: string; url: string; detail?: unknown };
+
+const inputCls =
+  "w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+
+function SettingToggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-muted/40"
+    >
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-foreground">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+      <span
+        className={`mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-primary" : "bg-muted-foreground/30"}`}
+      >
+        <span
+          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`}
+        />
+      </span>
+    </button>
+  );
+}
+
+function SettingField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-[11px] text-muted-foreground">{hint}</span>}
+    </label>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h3 className="mt-5 text-sm font-semibold text-foreground first:mt-0">{children}</h3>;
+}
+
+function TillSettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [s, setS] = useState<TillSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [health, setHealth] = useState<FiscalHealth | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await apiClient.apiCall<TillSettings>("colossal_stock.api.pos.get_settings", {});
+        setS({
+          ...r,
+          require_shift: !!r.require_shift,
+          loyalty_enabled: !!r.loyalty_enabled,
+          enable_fiscalisation: !!r.enable_fiscalisation,
+        });
+      } catch {
+        setLoadErr("Couldn't open till settings. Only a manager can change these.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const set = <K extends keyof TillSettings>(k: K, v: TillSettings[K]) =>
+    setS((cur) => (cur ? { ...cur, [k]: v } : cur));
+
+  const checkDevice = async () => {
+    setChecking(true);
+    setHealth(null);
+    try {
+      const h = await apiClient.apiCall<FiscalHealth>("colossal_stock.point_of_sale.fiscal.fiscal_health", {});
+      setHealth(h);
+    } catch {
+      setHealth({ enabled: true, reachable: false, mode: s?.fiscal_mode || "", url: s?.fiscal_sidecar_url || "" });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const save = async () => {
+    if (!s) return;
+    setSaving(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      await apiClient.apiCall("colossal_stock.api.pos.save_settings", {
+        default_warehouse: s.default_warehouse || "",
+        currency: s.currency || "",
+        default_tax_rate: s.default_tax_rate,
+        selling_price_list: s.selling_price_list || "",
+        payment_methods: s.payment_methods || "",
+        receipt_header: s.receipt_header || "",
+        receipt_footer: s.receipt_footer || "",
+        require_shift: s.require_shift ? 1 : 0,
+        loyalty_enabled: s.loyalty_enabled ? 1 : 0,
+        loyalty_earn_rate: s.loyalty_earn_rate,
+        loyalty_redeem_value: s.loyalty_redeem_value,
+        enable_fiscalisation: s.enable_fiscalisation ? 1 : 0,
+        fiscal_mode: s.fiscal_mode || "simulator",
+        fiscal_sidecar_url: s.fiscal_sidecar_url || "",
+      });
+      setSaved(true);
+      onSaved();
+    } catch {
+      setErr("Couldn't save the settings. Please check the values and try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-xl bg-card p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 border-b pb-3">
+          <Settings className="h-5 w-5 text-primary" />
+          <h2 className="text-lg font-semibold text-foreground">Till settings</h2>
+        </div>
+
+        {loading ? (
+          <div className="grid h-28 place-items-center text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+        ) : loadErr || !s ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">{loadErr}</p>
+        ) : (
+          <>
+            <SectionTitle>General</SectionTitle>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <SettingField label="Default warehouse" hint="The store the till sells from.">
+                <select className={inputCls} value={s.default_warehouse || ""} onChange={(e) => set("default_warehouse", e.target.value || null)}>
+                  <option value="">Choose a warehouse</option>
+                  {s.warehouses.map((w) => (
+                    <option key={w.name} value={w.name}>{w.warehouse_name}</option>
+                  ))}
+                </select>
+              </SettingField>
+              <SettingField label="Currency">
+                <input className={inputCls} value={s.currency || ""} onChange={(e) => set("currency", e.target.value)} />
+              </SettingField>
+              <SettingField label="Tax rate (%)" hint="Added to each sale.">
+                <input className={inputCls} inputMode="decimal" value={String(s.default_tax_rate ?? "")} onChange={(e) => set("default_tax_rate", e.target.value)} />
+              </SettingField>
+              <SettingField label="Price list" hint="Leave blank to use each item's standard price.">
+                <select className={inputCls} value={s.selling_price_list || ""} onChange={(e) => set("selling_price_list", e.target.value || null)}>
+                  <option value="">Standard price</option>
+                  {s.price_lists.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </SettingField>
+            </div>
+            <div className="mt-3">
+              <SettingToggle
+                checked={s.require_shift}
+                onChange={(v) => set("require_shift", v)}
+                label="Require a till session"
+                hint="Cashiers must open the till before they can sell."
+              />
+            </div>
+
+            <SectionTitle>Receipt</SectionTitle>
+            <div className="mt-2 space-y-3">
+              <SettingField label="Payment methods" hint="One per line (e.g. Cash, Card, Mobile Money).">
+                <textarea className={inputCls} rows={3} value={s.payment_methods || ""} onChange={(e) => set("payment_methods", e.target.value)} />
+              </SettingField>
+              <SettingField label="Receipt header" hint="Business name and address at the top of the receipt. Blank uses the company name.">
+                <textarea className={inputCls} rows={2} value={s.receipt_header || ""} onChange={(e) => set("receipt_header", e.target.value)} />
+              </SettingField>
+              <SettingField label="Receipt footer">
+                <textarea className={inputCls} rows={2} value={s.receipt_footer || ""} onChange={(e) => set("receipt_footer", e.target.value)} />
+              </SettingField>
+            </div>
+
+            <SectionTitle>Loyalty</SectionTitle>
+            <div className="mt-2">
+              <SettingToggle
+                checked={s.loyalty_enabled}
+                onChange={(v) => set("loyalty_enabled", v)}
+                label="Collect loyalty points"
+                hint="Customers earn points on what they spend."
+              />
+            </div>
+            {s.loyalty_enabled && (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <SettingField label="Points earned per 1.00 spent">
+                  <input className={inputCls} inputMode="decimal" value={String(s.loyalty_earn_rate ?? "")} onChange={(e) => set("loyalty_earn_rate", e.target.value)} />
+                </SettingField>
+                <SettingField label="Value of one point" hint="What each point is worth at checkout.">
+                  <input className={inputCls} inputMode="decimal" value={String(s.loyalty_redeem_value ?? "")} onChange={(e) => set("loyalty_redeem_value", e.target.value)} />
+                </SettingField>
+              </div>
+            )}
+
+            <SectionTitle>Fiscalisation (ZIMRA)</SectionTitle>
+            <div className="mt-2">
+              <SettingToggle
+                checked={s.enable_fiscalisation}
+                onChange={(v) => set("enable_fiscalisation", v)}
+                label="Send sales to the fiscal device"
+                hint="Each completed sale is registered for a fiscal receipt number and QR."
+              />
+            </div>
+            {s.enable_fiscalisation && (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <SettingField label="Mode" hint="Simulator for testing, Production for live devices.">
+                    <select className={inputCls} value={s.fiscal_mode} onChange={(e) => set("fiscal_mode", e.target.value)}>
+                      {s.fiscal_modes.map((m) => (
+                        <option key={m} value={m}>{m === "prod" ? "Production" : m.charAt(0).toUpperCase() + m.slice(1)}</option>
+                      ))}
+                    </select>
+                  </SettingField>
+                  <SettingField label="Device address" hint="Where the fiscal service is reached.">
+                    <input className={inputCls} value={s.fiscal_sidecar_url || ""} onChange={(e) => set("fiscal_sidecar_url", e.target.value)} />
+                  </SettingField>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Button variant="outline" size="sm" onClick={checkDevice} disabled={checking}>
+                    {checking ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Wifi className="mr-1.5 h-4 w-4" />}
+                    Check device
+                  </Button>
+                  {health && (
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${health.reachable ? "text-emerald-600" : "text-destructive"}`}>
+                      {health.reachable ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+                      {health.reachable ? "Device reachable" : "Not reachable"}
+                    </span>
+                  )}
+                </div>
+                <p className="rounded-md bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                  Save the device address before checking. If the device is off or unreachable, sales still complete and can be fiscalised later from the receipt.
+                </p>
+              </div>
+            )}
+
+            {err && <p className="mt-4 text-sm text-destructive">{err}</p>}
+            <div className="mt-5 flex items-center gap-2 border-t pt-4">
+              {saved && !saving && (
+                <span className="mr-auto inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+                  <CheckCircle2 className="h-4 w-4" />Saved
+                </span>
+              )}
+              <Button variant="outline" className={saved ? "" : "flex-1"} onClick={onClose} disabled={saving}>
+                {saved ? "Close" : "Cancel"}
+              </Button>
+              <Button className={saved ? "" : "flex-1"} onClick={save} disabled={saving}>
+                {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+                Save settings
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

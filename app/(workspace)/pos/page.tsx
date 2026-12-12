@@ -2307,10 +2307,15 @@ function ReceiptModal({
     "mode" in p ? p : { mode: p.mode_of_payment, amount: p.amount },
   ) as PayLine[];
   const printCanvasRef = useRef<HTMLCanvasElement>(null);
-  const verifyUrl =
+  const ownVerifyUrl =
     receipt.verify_token && typeof window !== "undefined"
       ? `${window.location.origin}/verify-receipt/${receipt.verify_token}`
       : null;
+  // When the sale is fiscalised, the receipt must carry ZIMRA's own
+  // verification QR; otherwise fall back to our in-app verification link.
+  const isFiscalised = receipt.fiscal_status === "Fiscalised" && !!receipt.fiscal_qr;
+  const qrValue = isFiscalised ? receipt.fiscal_qr : ownVerifyUrl;
+  const qrCaption = isFiscalised ? "Scan to verify on ZIMRA" : "Scan to verify this receipt";
   const headerLines = (header || "").split("\n").map((l) => l.trim()).filter(Boolean);
 
   const printReceipt = () => {
@@ -2365,7 +2370,7 @@ function ReceiptModal({
           ${payHtml}${changeHtml}${owingHtml}
         </table>
       </div>
-      ${qrImg ? `<div class="qr"><img src="${qrImg}"/><div>Scan to verify this receipt</div></div>` : ""}
+      ${qrImg ? `<div class="qr"><img src="${qrImg}"/><div>${esc(qrCaption)}</div></div>` : ""}
       ${footer ? `<div class="c" style="margin-top:3mm">${esc(footer)}</div>` : ""}
       <script>window.onload=function(){window.print();setTimeout(function(){window.close()},300)}</script>
     </body></html>`);
@@ -2438,14 +2443,14 @@ function ReceiptModal({
             {receipt.fiscal_receipt_no ? ` · ${receipt.fiscal_receipt_no}` : ""}
           </span>
         </div>
-        {verifyUrl && (
+        {qrValue && (
           <div className="mt-3 flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-3">
             <div className="rounded bg-white p-1.5">
-              <QRCodeSVG value={verifyUrl} size={92} />
+              <QRCodeSVG value={qrValue} size={92} />
             </div>
-            <p className="text-[11px] text-muted-foreground">Scan to verify this receipt</p>
+            <p className="text-[11px] text-muted-foreground">{qrCaption}</p>
             {/* Hidden canvas copy used to embed the QR in the printout. */}
-            <div className="hidden"><QRCodeCanvas ref={printCanvasRef} value={verifyUrl} size={240} /></div>
+            <div className="hidden"><QRCodeCanvas ref={printCanvasRef} value={qrValue} size={240} /></div>
           </div>
         )}
         {footer && <p className="mt-3 text-center text-xs text-muted-foreground">{footer}</p>}

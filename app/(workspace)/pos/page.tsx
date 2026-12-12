@@ -2001,23 +2001,27 @@ function ReceiptModal({
     const changeHtml = receipt.change_amount > EPS ? `<tr><td>Change</td><td class="r">${money(receipt.currency, receipt.change_amount)}</td></tr>` : "";
     const owingHtml = receipt.outstanding_amount > EPS ? `<tr><td>Still owing</td><td class="r">${money(receipt.currency, receipt.outstanding_amount)}</td></tr>` : "";
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(receipt.name)}</title><style>
-      *{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#111}
-      body{width:300px;margin:0 auto;padding:12px}
-      .hd{text-align:center;margin-bottom:6px}
-      .biz{font-size:15px;font-weight:700;letter-spacing:.3px}
-      .addr{font-size:10px;color:#555}
-      h1{font-size:13px;text-align:center;margin:6px 0 0}
-      .c{text-align:center;color:#555;font-size:11px;margin-bottom:6px}
-      .badge{display:block;text-align:center;margin:6px auto;padding:3px 0;border:1px solid #999;border-radius:4px;font-weight:700;font-size:12px;letter-spacing:1px;color:${status.print}}
+      /* 80mm standard thermal till roll: 80mm wide, continuous (auto) length,
+         no printer margins; ~72mm printable area after the body padding. */
+      @page{size:80mm auto;margin:0}
+      *{font-family:ui-monospace,'Courier New',Consolas,monospace;font-size:9pt;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      html,body{margin:0;padding:0}
+      body{width:80mm;box-sizing:border-box;padding:3mm 4mm}
+      .hd{text-align:center;margin-bottom:2mm}
+      .biz{font-size:13pt;font-weight:700;letter-spacing:.3px;line-height:1.15}
+      .addr{font-size:8pt}
+      h1{font-size:10pt;text-align:center;margin:2mm 0 0;font-weight:700}
+      .c{text-align:center;font-size:8pt;margin-bottom:2mm}
+      .badge{display:block;text-align:center;margin:2mm auto;padding:1mm 0;border:1px solid #000;border-radius:1mm;font-weight:700;font-size:10pt;letter-spacing:1px;color:${status.print}}
       table{width:100%;border-collapse:collapse}
-      td{padding:3px 0;vertical-align:top}
+      td{padding:0.6mm 0;vertical-align:top}
       .r{text-align:right;white-space:nowrap}
-      .s{color:#777;font-size:10px}
-      .tot{border-top:1px dashed #999;margin-top:6px;padding-top:6px}
-      .tot .g{font-weight:700;font-size:13px}
-      .qr{text-align:center;margin-top:12px}
-      .qr img{width:120px;height:120px}
-      .qr div{font-size:10px;color:#555;margin-top:4px}
+      .s{font-size:7.5pt}
+      .tot{border-top:1px dashed #000;margin-top:2mm;padding-top:2mm}
+      .tot .g{font-weight:700;font-size:11pt}
+      .qr{text-align:center;margin-top:3mm}
+      .qr img{width:26mm;height:26mm}
+      .qr div{font-size:7.5pt;margin-top:1mm}
     </style></head><body>
       ${headerHtml}
       <h1>${esc(receipt.name)}</h1>
@@ -2034,7 +2038,7 @@ function ReceiptModal({
         </table>
       </div>
       ${qrImg ? `<div class="qr"><img src="${qrImg}"/><div>Scan to verify this receipt</div></div>` : ""}
-      ${footer ? `<div class="c" style="margin-top:10px">${esc(footer)}</div>` : ""}
+      ${footer ? `<div class="c" style="margin-top:3mm">${esc(footer)}</div>` : ""}
       <script>window.onload=function(){window.print();setTimeout(function(){window.close()},300)}</script>
     </body></html>`);
     w.document.close();

@@ -21,6 +21,10 @@ type Settings = {
   stock_received_account: string | null;
   cogs_account: string | null;
   stock_adjustment_account: string | null;
+  post_sales_to_accounts: 0 | 1 | boolean;
+  post_purchases_to_accounts: 0 | 1 | boolean;
+  sales_income_account: string | null;
+  sales_tax_account: string | null;
 };
 type WarehouseRef = { name: string; warehouse_name: string };
 type Company = { name: string; company_name: string; default_currency: string };
@@ -42,6 +46,7 @@ export default function StockSettingsPage() {
   const [costCenters, setCostCenters] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
+  const [settingUpSales, setSettingUpSales] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<Shortfall[] | null>(null);
@@ -91,6 +96,10 @@ export default function StockSettingsPage() {
         stock_received_account: s.stock_received_account || "",
         cogs_account: s.cogs_account || "",
         stock_adjustment_account: s.stock_adjustment_account || "",
+        post_sales_to_accounts: bool(s.post_sales_to_accounts) ? 1 : 0,
+        post_purchases_to_accounts: bool(s.post_purchases_to_accounts) ? 1 : 0,
+        sales_income_account: s.sales_income_account || "",
+        sales_tax_account: s.sales_tax_account || "",
       };
       const r = await apiClient.apiCall<Settings>("colossal_stock.api.settings.save_settings", payload);
       setS(r);
@@ -114,6 +123,21 @@ export default function StockSettingsPage() {
       setErr(e instanceof Error ? e.message : "Couldn't set up the accounts.");
     } finally {
       setSettingUp(false);
+    }
+  };
+
+  const autoSetupSales = async () => {
+    if (!s?.company) return setErr("Choose a company in the section above first.");
+    setSettingUpSales(true); setErr(null); setMsg(null);
+    try {
+      const r = await apiClient.apiCall<Settings>("colossal_stock.api.settings.setup_sales_accounts", { company: s.company });
+      setS(r);
+      await loadScoped(r.company);
+      setMsg("Sales accounts set up and linked. Review them, then save.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't set up the sales accounts.");
+    } finally {
+      setSettingUpSales(false);
     }
   };
 
@@ -151,6 +175,7 @@ export default function StockSettingsPage() {
   }
 
   const perpetual = bool(s.perpetual_inventory);
+  const salesPosting = bool(s.post_sales_to_accounts);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -305,6 +330,50 @@ export default function StockSettingsPage() {
                   <span className="text-[11px]">{f.hint}</span>
                 </label>
               ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Record sales & purchases on the books */}
+      <section className="rounded-xl border bg-card p-5">
+        <h2 className="mb-1 text-sm font-semibold text-foreground">Record sales &amp; purchases on the books</h2>
+        <p className="mb-4 text-xs text-muted-foreground">Post each till sale (revenue, VAT and takings) and each supplier receipt (what you owe) straight into your accounts.</p>
+
+        <div className="flex flex-col gap-4">
+          <Toggle checked={salesPosting} onChange={(v) => set({ post_sales_to_accounts: v ? 1 : 0 })} label="Record sales revenue, VAT and takings" hint="Each completed sale posts its income, the VAT charged, and the money taken — split by how the customer paid." />
+          <Toggle checked={bool(s.post_purchases_to_accounts)} onChange={(v) => set({ post_purchases_to_accounts: v ? 1 : 0 })} label="Record what suppliers are owed" hint="Receiving goods records a balance owed to the supplier. Needs stock posting (above) switched on." />
+        </div>
+
+        {salesPosting && (
+          <div className="mt-5 flex flex-col gap-5 border-t pt-5">
+            <div className="rounded-lg border border-dashed bg-muted/30 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">New to this? We&apos;ll create a Sales and a VAT account (reusing your existing ones where we can) and link them.</p>
+                <Button variant="outline" size="sm" onClick={autoSetupSales} disabled={settingUpSales || !s.company}>
+                  {settingUpSales ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Wand2 className="mr-1.5 h-4 w-4" />}Set up sales accounts for me
+                </Button>
+              </div>
+              {!s.company && <p className="mt-2 text-[11px] text-amber-600">Choose a company under &ldquo;Keep accounts in step with stock&rdquo; first.</p>}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Sales income account
+                <select value={s.sales_income_account || ""} onChange={(e) => set({ sales_income_account: e.target.value || null })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
+                  <option value="">Choose an account…</option>
+                  {accounts.map((a) => (<option key={a.name} value={a.name}>{a.name}</option>))}
+                </select>
+                <span className="text-[11px]">Where sales revenue is credited.</span>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                VAT / sales tax account
+                <select value={s.sales_tax_account || ""} onChange={(e) => set({ sales_tax_account: e.target.value || null })} className="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
+                  <option value="">Choose an account…</option>
+                  {accounts.map((a) => (<option key={a.name} value={a.name}>{a.name}</option>))}
+                </select>
+                <span className="text-[11px]">Where the VAT you charge is held until you pay it over.</span>
+              </label>
             </div>
           </div>
         )}

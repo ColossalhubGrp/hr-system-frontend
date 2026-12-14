@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LinkField } from "@/components/common/link-field";
 import { PageHero, SegmentedTabs } from "@/components/stock/ui";
+import { DocumentDrawerProvider, useOpenDocument } from "@/components/stock/document-drawer";
 
 type Tab = "receive" | "deliver" | "packing" | "shipments" | "requests" | "picks" | "suppliers";
 
@@ -44,24 +45,43 @@ export default function StockTradePage() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <PageHero
-        title="Goods in & out"
-        subtitle="Receive from suppliers, deliver to customers, request restocks and pick orders"
-        icon={Truck}
-      />
+    <DocumentDrawerProvider>
+      <div className="flex flex-col gap-6 p-6">
+        <PageHero
+          title="Goods in & out"
+          subtitle="Receive from suppliers, deliver to customers, request restocks and pick orders"
+          icon={Truck}
+        />
 
-      <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
+        <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === "receive" && <ReceiveTab items={items} warehouses={warehouses} />}
-      {tab === "deliver" && <DeliverTab items={items} warehouses={warehouses} />}
-      {tab === "packing" && <PackingTab />}
-      {tab === "shipments" && <ShipmentsTab />}
-      {tab === "requests" && <RequestsTab items={items} warehouses={warehouses} />}
-      {tab === "picks" && <PicksTab items={items} warehouses={warehouses} />}
-      {tab === "suppliers" && <SuppliersTab />}
-    </div>
+        {tab === "receive" && <ReceiveTab items={items} warehouses={warehouses} />}
+        {tab === "deliver" && <DeliverTab items={items} warehouses={warehouses} />}
+        {tab === "packing" && <PackingTab />}
+        {tab === "shipments" && <ShipmentsTab />}
+        {tab === "requests" && <RequestsTab items={items} warehouses={warehouses} />}
+        {tab === "picks" && <PicksTab items={items} warehouses={warehouses} />}
+        {tab === "suppliers" && <SuppliersTab />}
+      </div>
+    </DocumentDrawerProvider>
   );
+}
+
+// Shared row-open helper: whole row opens the detail panel, but clicks that
+// land on a button/link (e.g. Cancel) run their own action instead.
+function openableRow(open: () => void) {
+  return {
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+      open();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") { e.preventDefault(); open(); }
+    },
+    tabIndex: 0,
+    role: "link" as const,
+    className: "cursor-pointer",
+  };
 }
 
 function Spin() {
@@ -227,7 +247,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList doctype="Stock Purchase Receipt" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -290,7 +310,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList doctype="Stock Delivery Note" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -309,7 +329,8 @@ function PackingTab() {
   const [netWeight, setNetWeight] = useState("");
   const [grossWeight, setGrossWeight] = useState("");
   const [remarks, setRemarks] = useState("");
-  const [slips, setSlips] = useState<Array<{ name: string; delivery_note: string; customer_name: string | null; package_no: number; posting_date: string; gross_weight: number; weight_uom: string; docstatus: number }>>([]);
+  const [slips, setSlips] = useState<Array<{ name: string; delivery_note: string; customer_name: string | null; package_no: number; posting_date: string; gross_weight: number; weight_uom: string; summary: string | null; docstatus: number }>>([]);
+  const openDoc = useOpenDocument();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -424,7 +445,7 @@ function PackingTab() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2.5">Package</th>
+                <th className="px-4 py-2.5">What&apos;s inside</th>
                 <th className="px-4 py-2.5">No</th>
                 <th className="px-4 py-2.5">Date</th>
                 <th className="px-4 py-2.5 text-right">Gross</th>
@@ -436,8 +457,11 @@ function PackingTab() {
                 <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No packages yet.</td></tr>
               ) : (
                 slips.map((s) => (
-                  <tr key={s.name} className={`border-b last:border-0 hover:bg-muted/30 ${s.docstatus === 2 ? "opacity-50" : ""}`}>
-                    <td className="px-4 py-2.5 font-medium text-foreground">{s.name}</td>
+                  <tr key={s.name} {...openableRow(() => openDoc("Stock Packing Slip", s.name))} className={`border-b last:border-0 hover:bg-muted/30 cursor-pointer ${s.docstatus === 2 ? "opacity-50" : ""}`}>
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-foreground">{s.summary || "Package"}</div>
+                      <div className="text-xs text-muted-foreground">{s.name}</div>
+                    </td>
                     <td className="px-4 py-2.5 text-muted-foreground">{s.package_no || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{s.posting_date}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{s.gross_weight ? `${s.gross_weight} ${s.weight_uom}` : "—"}</td>
@@ -479,6 +503,7 @@ function ShipmentsTab() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const openDoc = useOpenDocument();
 
   const load = useCallback(async () => {
     const r = await apiClient.apiCall<{ shipments: ShipmentRow[] }>("colossal_stock.api.logistics.list_shipments", {});
@@ -585,8 +610,7 @@ function ShipmentsTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2.5">Shipment</th>
-              <th className="px-4 py-2.5">To</th>
+              <th className="px-4 py-2.5">Going to</th>
               <th className="px-4 py-2.5">Carrier</th>
               <th className="px-4 py-2.5">Tracking</th>
               <th className="px-4 py-2.5">Status</th>
@@ -595,12 +619,14 @@ function ShipmentsTab() {
           </thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No shipments yet.</td></tr>
+              <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No shipments yet.</td></tr>
             ) : (
               list.map((s) => (
-                <tr key={s.name} className={`border-b last:border-0 hover:bg-muted/30 ${s.docstatus === 2 ? "opacity-50" : ""}`}>
-                  <td className="px-4 py-2.5 font-medium text-foreground">{s.name}</td>
-                  <td className="px-4 py-2.5 text-muted-foreground">{s.customer_name || "—"}</td>
+                <tr key={s.name} {...openableRow(() => openDoc("Stock Shipment", s.name))} className={`border-b last:border-0 hover:bg-muted/30 cursor-pointer ${s.docstatus === 2 ? "opacity-50" : ""}`}>
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-foreground">{s.customer_name || "Shipment"}</div>
+                    <div className="text-xs text-muted-foreground">{s.name}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{s.carrier || "—"}</td>
                   <td className="px-4 py-2.5 text-muted-foreground">{s.tracking_no || "—"}</td>
                   <td className="px-4 py-2.5"><span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${shipmentTone(s.status)}`}>{s.status}</span></td>
@@ -626,8 +652,9 @@ function ShipmentsTab() {
 // ── Requests & reorder (Material Request) ─────────────────────────────
 function RequestsTab({ items, warehouses }: { items: ItemRef[]; warehouses: WarehouseRef[] }) {
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
-  const [list, setList] = useState<Array<{ name: string; purpose: string; status: string; transaction_date: string; required_by: string | null }>>([]);
+  const [list, setList] = useState<Array<{ name: string; purpose: string; status: string; transaction_date: string; required_by: string | null; summary: string | null }>>([]);
   const [shortfalls, setShortfalls] = useState<Array<{ item: string; item_name: string; uom: string; on_hand: number; reorder_level: number; suggested_qty: number }>>([]);
+  const openDoc = useOpenDocument();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -699,7 +726,7 @@ function RequestsTab({ items, warehouses }: { items: ItemRef[]; warehouses: Ware
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2.5">Request</th>
+              <th className="px-4 py-2.5">What&apos;s needed</th>
               <th className="px-4 py-2.5">Purpose</th>
               <th className="px-4 py-2.5">Date</th>
               <th className="px-4 py-2.5">Status</th>
@@ -710,8 +737,11 @@ function RequestsTab({ items, warehouses }: { items: ItemRef[]; warehouses: Ware
               <tr><td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">No requests yet.</td></tr>
             ) : (
               list.map((r) => (
-                <tr key={r.name} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-4 py-2.5 font-medium text-foreground">{r.name}</td>
+                <tr key={r.name} {...openableRow(() => openDoc("Stock Material Request", r.name))} className="border-b last:border-0 hover:bg-muted/30 cursor-pointer">
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-foreground">{r.summary || "Request"}</div>
+                    <div className="text-xs text-muted-foreground">{r.name}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.purpose}</td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.transaction_date}</td>
                   <td className="px-4 py-2.5">{r.status}</td>
@@ -729,10 +759,11 @@ function RequestsTab({ items, warehouses }: { items: ItemRef[]; warehouses: Ware
 function PicksTab({ items, warehouses }: { items: ItemRef[]; warehouses: WarehouseRef[] }) {
   const [warehouse, setWarehouse] = useState("");
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
-  const [list, setList] = useState<Array<{ name: string; warehouse: string | null; status: string; posting_date: string }>>([]);
+  const [list, setList] = useState<Array<{ name: string; warehouse: string | null; status: string; posting_date: string; summary: string | null }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const openDoc = useOpenDocument();
 
   const load = useCallback(async () => {
     const r = await apiClient.apiCall<{ pick_lists: typeof list }>("colossal_stock.api.trade.list_pick_lists", {});
@@ -773,7 +804,7 @@ function PicksTab({ items, warehouses }: { items: ItemRef[]; warehouses: Warehou
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2.5">Pick list</th>
+              <th className="px-4 py-2.5">What to pick</th>
               <th className="px-4 py-2.5">Warehouse</th>
               <th className="px-4 py-2.5">Date</th>
               <th className="px-4 py-2.5">Status</th>
@@ -784,8 +815,11 @@ function PicksTab({ items, warehouses }: { items: ItemRef[]; warehouses: Warehou
               <tr><td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">No pick lists yet.</td></tr>
             ) : (
               list.map((r) => (
-                <tr key={r.name} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-4 py-2.5 font-medium text-foreground">{r.name}</td>
+                <tr key={r.name} {...openableRow(() => openDoc("Stock Pick List", r.name))} className="border-b last:border-0 hover:bg-muted/30 cursor-pointer">
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-foreground">{r.summary || "Pick list"}</div>
+                    <div className="text-xs text-muted-foreground">{r.name}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.warehouse || "—"}</td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.posting_date}</td>
                   <td className="px-4 py-2.5">{r.status}</td>
@@ -878,10 +912,13 @@ function SuppliersTab() {
 function DocList({
   rows,
   onCancel,
+  doctype,
 }: {
   rows: Array<{ name: string; title: string; meta: string; date: string; amount: number; docstatus: number }>;
   onCancel: (name: string) => void;
+  doctype: string;
 }) {
+  const openDoc = useOpenDocument();
   return (
     <div className="overflow-x-auto rounded-xl border">
       <table className="w-full text-sm">
@@ -899,7 +936,7 @@ function DocList({
             <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">Nothing yet.</td></tr>
           ) : (
             rows.map((r) => (
-              <tr key={r.name} className={`border-b last:border-0 hover:bg-muted/30 ${r.docstatus === 2 ? "opacity-50" : ""}`}>
+              <tr key={r.name} {...openableRow(() => openDoc(doctype, r.name))} className={`border-b last:border-0 hover:bg-muted/30 cursor-pointer ${r.docstatus === 2 ? "opacity-50" : ""}`}>
                 <td className="px-4 py-2.5">
                   <div className="font-medium text-foreground">{r.title || "—"}</div>
                   <div className="text-xs text-muted-foreground">{r.name}</div>

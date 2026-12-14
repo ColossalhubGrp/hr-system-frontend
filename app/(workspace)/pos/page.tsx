@@ -1394,10 +1394,11 @@ function ReceiptsModal({
                       className="flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60 disabled:opacity-60"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-foreground">{e.name}</p>
+                        <p className="truncate font-medium text-foreground">
+                          {e.customer_name || (e.is_return ? "Return" : "Sale")}
+                        </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {e.posting_date}
-                          {e.customer_name ? ` · ${e.customer_name}` : ""}
+                          {e.posting_date} · {e.name}
                         </p>
                       </div>
                       <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}>

@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/recruitment/api-client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PageHero, SegmentedTabs } from "@/components/stock/ui";
+import { DocumentDrawerProvider, useOpenDocument } from "@/components/stock/document-drawer";
 
 type Tab = "overview" | "balance" | "asat" | "valuation" | "warehouses" | "ageing" | "movements" | "ledger" | "projected";
 
@@ -27,9 +28,35 @@ const money = (n: number | null | undefined) =>
 const num = (n: number | null | undefined) =>
   Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
 
+// Friendly name for a ledger/movement source document, plus the whole-row
+// open behaviour (ignores clicks that land on an inner control).
+const VOUCHER_LABEL: Record<string, string> = {
+  "Sales Receipt": "Sale",
+  "Stock Movement": "Stock movement",
+  "Stock Purchase Receipt": "Stock received",
+  "Stock Delivery Note": "Stock delivered",
+  "Stock Packing Slip": "Package",
+  "Stock Shipment": "Shipment",
+};
+const OPENABLE = new Set(Object.keys(VOUCHER_LABEL));
+function openableRow(open: () => void) {
+  return {
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+      open();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") { e.preventDefault(); open(); }
+    },
+    tabIndex: 0,
+    role: "link" as const,
+  };
+}
+
 export default function StockReportsPage() {
   const [tab, setTab] = useState<Tab>("overview");
   return (
+    <DocumentDrawerProvider>
     <div className="flex flex-col gap-6 p-6">
       <PageHero
         title="Stock reports"
@@ -49,6 +76,7 @@ export default function StockReportsPage() {
       {tab === "movements" && <MovementsReport />}
       {tab === "ledger" && <LedgerReport />}
     </div>
+    </DocumentDrawerProvider>
   );
 }
 
@@ -109,6 +137,7 @@ function StatTile({ label, value, hint, accent, warn }: { label: string; value: 
 
 function OverviewDashboard() {
   const { data, loading } = useReport<OverviewData>("colossal_stock.api.reports.overview", {}, []);
+  const openDoc = useOpenDocument();
   if (loading) return <Spin />;
   if (!data) return <p className="text-sm text-muted-foreground">Couldn&apos;t load the overview.</p>;
   const maxWh = Math.max(1, ...data.by_warehouse.map((w) => w.stock_value));
@@ -195,22 +224,26 @@ function OverviewDashboard() {
             <thead>
               <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-2.5">Date</th>
-                <th className="px-4 py-2.5">Document</th>
                 <th className="px-4 py-2.5">What happened</th>
                 <th className="px-4 py-2.5 text-right">Amount</th>
               </tr>
             </thead>
             <tbody>
               {data.movements.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">No movements yet.</td></tr>
-              ) : data.movements.map((m) => (
-                <tr key={m.voucher_no} className="border-b last:border-0 hover:bg-muted/30">
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">No movements yet.</td></tr>
+              ) : data.movements.map((m) => {
+                const canOpen = OPENABLE.has(m.voucher_type);
+                return (
+                <tr key={m.voucher_no} {...(canOpen ? openableRow(() => openDoc(m.voucher_type, m.voucher_no)) : {})} className={`border-b last:border-0 hover:bg-muted/30 ${canOpen ? "cursor-pointer" : ""}`}>
                   <td className="px-4 py-2.5 whitespace-nowrap text-muted-foreground">{m.posting_date}</td>
-                  <td className="px-4 py-2.5 font-medium text-foreground">{m.voucher_no}</td>
-                  <td className="px-4 py-2.5 text-muted-foreground">{m.label}</td>
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-foreground">{m.label}</div>
+                    <div className="text-xs text-muted-foreground">{m.voucher_no}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{money(m.amount)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </Card>
@@ -511,6 +544,7 @@ function MovementsReport() {
     { limit_page_length: 80 },
     [],
   );
+  const openDoc = useOpenDocument();
   return (
     <Card>
       {loading ? (
@@ -520,23 +554,27 @@ function MovementsReport() {
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-2.5">Date</th>
-              <th className="px-4 py-2.5">Type</th>
-              <th className="px-4 py-2.5">Reference</th>
+              <th className="px-4 py-2.5">What happened</th>
               <th className="px-4 py-2.5 text-right">Amount</th>
             </tr>
           </thead>
           <tbody>
             {(data?.rows ?? []).length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">No movements.</td></tr>
+              <tr><td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">No movements.</td></tr>
             ) : (
-              data!.rows.map((r, i) => (
-                <tr key={i} className="border-b last:border-0 hover:bg-muted/30">
+              data!.rows.map((r, i) => {
+                const canOpen = OPENABLE.has(r.voucher_type);
+                return (
+                <tr key={i} {...(canOpen ? openableRow(() => openDoc(r.voucher_type, r.voucher_no)) : {})} className={`border-b last:border-0 hover:bg-muted/30 ${canOpen ? "cursor-pointer" : ""}`}>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.posting_date}</td>
-                  <td className="px-4 py-2.5"><span className="rounded bg-muted px-2 py-0.5 text-xs">{r.label}</span></td>
-                  <td className="px-4 py-2.5 font-medium text-foreground">{r.voucher_no}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="inline-flex rounded bg-muted px-2 py-0.5 text-xs font-medium">{r.label}</span>
+                    <div className="mt-0.5 text-xs text-muted-foreground">{r.voucher_no}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{money(r.amount)}</td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -562,6 +600,7 @@ function LedgerReport() {
     { item: item || undefined },
     [item],
   );
+  const openDoc = useOpenDocument();
   return (
     <div className="flex flex-col gap-4">
       <select
@@ -598,11 +637,17 @@ function LedgerReport() {
               ) : (
                 data!.rows.map((r, i) => {
                   const qty = Number(r.actual_qty);
+                  const vType = String(r.voucher_type || "");
+                  const vNo = String(r.voucher_no || "");
+                  const canOpen = OPENABLE.has(vType);
                   return (
-                    <tr key={i} className="border-b last:border-0 hover:bg-muted/30">
+                    <tr key={i} {...(canOpen ? openableRow(() => openDoc(vType, vNo)) : {})} className={`border-b last:border-0 hover:bg-muted/30 ${canOpen ? "cursor-pointer" : ""}`}>
                       <td className="px-4 py-2.5 text-muted-foreground">{String(r.posting_date)}</td>
                       <td className="px-4 py-2.5 text-foreground">{String(r.item)}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{String(r.voucher_no)}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="text-foreground">{VOUCHER_LABEL[vType] || vType || "—"}</div>
+                        <div className="text-xs text-muted-foreground">{vNo}</div>
+                      </td>
                       <td className={`px-4 py-2.5 text-right tabular-nums ${qty < 0 ? "text-destructive" : "text-emerald-600"}`}>{qty > 0 ? "+" : ""}{num(qty)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{num(Number(r.qty_after_transaction))}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{money(Number(r.valuation_rate))}</td>

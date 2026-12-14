@@ -1081,6 +1081,8 @@ class ApiClient {
     candidateName: string;
     phone: string;
     cvUrl?: string | null;
+    cvFileName?: string | null;
+    cvFileDataBase64?: string | null;
     detailsJson?: string | null;
   }) {
     const response = await fetch(`${getBaseUrl()}/api/public/jobs/${encodeURIComponent(payload.jobPosting)}/apply`, {
@@ -1093,6 +1095,8 @@ class ApiClient {
         candidate_name: payload.candidateName,
         phone: payload.phone,
         cv_url: payload.cvUrl || null,
+        cv_file_name: payload.cvFileName || null,
+        cv_file_data_base64: payload.cvFileDataBase64 || null,
         details_json: payload.detailsJson || null,
       }),
       credentials: 'same-origin',

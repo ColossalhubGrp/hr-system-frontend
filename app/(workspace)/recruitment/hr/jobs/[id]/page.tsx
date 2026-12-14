@@ -289,7 +289,7 @@ function HrJobDetailPage() {
       return
     }
 
-    setCandidateJobUrl(`${base}/candidate/jobs/${encodeURIComponent(jobId)}`)
+    setCandidateJobUrl(`${base}/recruitment/jobs/${encodeURIComponent(jobId)}`)
   }, [jobId])
 
   const isShortlistingInProgress =

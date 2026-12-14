@@ -15,6 +15,8 @@ type ApplyRequestBody = {
     candidate_name?: string
     phone?: string
     cv_url?: string | null
+    cv_file_name?: string | null
+    cv_file_data_base64?: string | null
     details_json?: string | Record<string, unknown> | null
 }
 
@@ -41,6 +43,8 @@ export async function POST(
                 candidate_name: body.candidate_name,
                 phone: body.phone,
                 cv_url: body.cv_url || null,
+                cv_file_name: body.cv_file_name || null,
+                cv_file_data_base64: body.cv_file_data_base64 || null,
                 details_json: body.details_json || null,
             },
         })

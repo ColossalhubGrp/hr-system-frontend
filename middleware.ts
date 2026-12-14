@@ -91,6 +91,21 @@ export function middleware(req: NextRequest) {
 
   const sid = req.cookies.get("sid")?.value;
   if (!sid || sid === "Guest") {
+    // Old candidate-portal job links (/recruitment/candidate/jobs[/<id>]) were
+    // shared with applicants who have no account. Rather than bounce a guest to
+    // login, send them to the equivalent public jobs page, which lets anyone
+    // view and apply without signing in. Logged-in candidates (who have a sid)
+    // never reach this branch, so their portal experience is untouched.
+    const candidateJobs = pathname.match(/^\/recruitment\/candidate\/jobs(?:\/(.+))?$/);
+    if (candidateJobs) {
+      const url = req.nextUrl.clone();
+      url.pathname = candidateJobs[1]
+        ? `/recruitment/jobs/${candidateJobs[1]}`
+        : "/recruitment/jobs";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+
     const url = req.nextUrl.clone();
     // Unauthenticated requests to /alumni/* go to the alumni-specific gate
     // so the user doesn't bounce between the two login pages.

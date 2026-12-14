@@ -97,6 +97,27 @@ function humaniseSearchError(err: unknown, label: string): string {
   return `Couldn't load ${label.toLowerCase()} options. Try again or add it from the full form.`;
 }
 
+/** First non-group (leaf) node of a tree master, in tree order. Used to
+ *  give a new party a valid group/territory when the dialog left it blank. */
+async function firstLeaf(doctype: string): Promise<string | null> {
+  try {
+    const rows = await frappeCall<Array<{ name: string }>>({
+      method: "frappe.client.get_list",
+      as: "user",
+      args: {
+        doctype,
+        filters: [["is_group", "=", 0]],
+        fields: ["name"],
+        limit_page_length: 1,
+        order_by: "lft asc",
+      },
+    });
+    return rows?.[0]?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createLinkOption(
   doctype: string,
   values: Record<string, unknown>,
@@ -166,6 +187,17 @@ export async function createLinkOption(
     } catch {
       // Fall through — insert will surface the real error.
     }
+  }
+
+  // Parties: customer/supplier group and territory are tree masters whose
+  // ROOT is a group node, and a party may not be attached to a group node
+  // ("Cannot select a Group type ..."). When the quick-create leaves one
+  // blank, fill a real leaf so the insert can't dead-end on the default.
+  if (doctype === "Customer") {
+    if (!doc.customer_group) doc.customer_group = (await firstLeaf("Customer Group")) ?? undefined;
+    if (!doc.territory) doc.territory = (await firstLeaf("Territory")) ?? undefined;
+  } else if (doctype === "Supplier") {
+    if (!doc.supplier_group) doc.supplier_group = (await firstLeaf("Supplier Group")) ?? undefined;
   }
 
   try {

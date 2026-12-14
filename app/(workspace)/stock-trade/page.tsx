@@ -5,6 +5,7 @@ import { Truck, Loader2, Plus, Trash2, PackageCheck, PackageMinus, ClipboardList
 import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LinkField } from "@/components/common/link-field";
 import { PageHero, SegmentedTabs } from "@/components/stock/ui";
 
 type Tab = "receive" | "deliver" | "packing" | "shipments" | "requests" | "picks" | "suppliers";
@@ -172,7 +173,6 @@ function Toast({ msg, error }: { msg: string | null; error?: boolean }) {
 function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: WarehouseRef[] }) {
   const [warehouse, setWarehouse] = useState("");
   const [supplier, setSupplier] = useState("");
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
   const [list, setList] = useState<Array<{ name: string; supplier: string | null; supplier_name: string | null; summary: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
@@ -185,7 +185,6 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
   }, []);
   useEffect(() => {
     void load();
-    apiClient.apiCall<{ suppliers: Supplier[] }>("colossal_stock.api.trade.list_suppliers", {}).then((r) => setSuppliers(r.suppliers || [])).catch(() => setSuppliers([]));
   }, [load]);
 
   const submit = async () => {
@@ -218,12 +217,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <WarehousePick value={warehouse} onChange={setWarehouse} warehouses={warehouses} label="Receive into" />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Supplier (optional)
-            <select value={supplier} onChange={(e) => setSupplier(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
-              <option value="">—</option>
-              {suppliers.map((s) => (
-                <option key={s.name} value={s.name}>{s.supplier_name}</option>
-              ))}
-            </select>
+            <LinkField doctype="Supplier" value={supplier} onChange={setSupplier} placeholder="Search or add a supplier…" className="w-56" />
           </label>
         </div>
         <LineEditor lines={lines} setLines={setLines} items={items} withRate />
@@ -242,7 +236,6 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
 function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: WarehouseRef[] }) {
   const [warehouse, setWarehouse] = useState("");
   const [customer, setCustomer] = useState("");
-  const [customers, setCustomers] = useState<Array<{ name: string; customer_name: string }>>([]);
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
   const [list, setList] = useState<Array<{ name: string; customer_name: string | null; summary: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
@@ -255,7 +248,6 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
   }, []);
   useEffect(() => {
     void load();
-    apiClient.apiCall<{ customers: Array<{ name: string; customer_name: string }> }>("colossal_stock.api.pos.customers", {}).then((r) => setCustomers(r.customers || [])).catch(() => setCustomers([]));
   }, [load]);
 
   const submit = async () => {
@@ -288,12 +280,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <WarehousePick value={warehouse} onChange={setWarehouse} warehouses={warehouses} label="Deliver from" />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Customer (optional)
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className="h-9 w-56 rounded-lg border border-border bg-card px-2 text-sm">
-              <option value="">—</option>
-              {customers.map((c) => (
-                <option key={c.name} value={c.name}>{c.customer_name}</option>
-              ))}
-            </select>
+            <LinkField doctype="Customer" value={customer} onChange={setCustomer} placeholder="Search or add a customer…" className="w-56" />
           </label>
         </div>
         <LineEditor lines={lines} setLines={setLines} items={items} withRate />
@@ -480,7 +467,6 @@ function shipmentTone(status: string) {
 
 function ShipmentsTab() {
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>([]);
-  const [customers, setCustomers] = useState<Array<{ name: string; customer_name: string }>>([]);
   const [dns, setDns] = useState<DnRef[]>([]);
   const [pickup, setPickup] = useState("");
   const [customer, setCustomer] = useState("");
@@ -501,7 +487,6 @@ function ShipmentsTab() {
   useEffect(() => {
     void load();
     apiClient.apiCall<WarehouseRef[]>("colossal_stock.api.items.warehouses", {}).then((r) => setWarehouses(r || [])).catch(() => setWarehouses([]));
-    apiClient.apiCall<{ customers: Array<{ name: string; customer_name: string }> }>("colossal_stock.api.pos.customers", {}).then((r) => setCustomers(r.customers || [])).catch(() => setCustomers([]));
     apiClient.apiCall<{ delivery_notes: DnRef[] }>("colossal_stock.api.logistics.shippable_delivery_notes", {}).then((r) => setDns(r.delivery_notes || [])).catch(() => setDns([]));
   }, [load]);
 
@@ -549,10 +534,7 @@ function ShipmentsTab() {
         <div className="flex flex-wrap items-end gap-3">
           <WarehousePick value={pickup} onChange={setPickup} warehouses={warehouses} label="Leaving from" />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Customer (optional)
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className="h-9 w-52 rounded-lg border border-border bg-card px-2 text-sm">
-              <option value="">—</option>
-              {customers.map((c) => <option key={c.name} value={c.name}>{c.customer_name}</option>)}
-            </select>
+            <LinkField doctype="Customer" value={customer} onChange={setCustomer} placeholder="Search or add a customer…" className="w-52" />
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Carrier<Input value={carrier} onChange={(e) => setCarrier(e.target.value)} className="h-9 w-40" placeholder="e.g. DHL" /></label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Tracking number<Input value={tracking} onChange={(e) => setTracking(e.target.value)} className="h-9 w-44" /></label>

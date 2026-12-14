@@ -21,13 +21,13 @@ const sanitizeRichHtml = (value: string) =>
 
 const renderRichContent = (value?: string, emptyLabel = "No description provided.") => {
     if (!value?.trim()) {
-        return <p className="text-sm text-slate-500 dark:text-slate-400">{emptyLabel}</p>
+        return <p className="text-sm text-slate-500">{emptyLabel}</p>
     }
     const content = value.trim()
     if (containsHtml(content)) {
         return (
             <div
-                className="prose prose-sm max-w-none text-slate-600 dark:prose-invert [&_a]:text-primary [&_h1]:text-slate-900 [&_h2]:text-slate-900 [&_h3]:text-slate-900 dark:[&_h1]:text-white dark:[&_h2]:text-white dark:[&_h3]:text-white"
+                className="prose prose-sm max-w-none text-slate-600 [&_a]:text-primary [&_h1]:text-slate-900 [&_h2]:text-slate-900 [&_h3]:text-slate-900"
                 dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(content) }}
             />
         )
@@ -35,7 +35,7 @@ const renderRichContent = (value?: string, emptyLabel = "No description provided
     return (
         <div className="space-y-2">
             {content.split(/\n+/).map((line, index) => (
-                <p className="text-sm leading-6 text-slate-600 dark:text-slate-300" key={`${line}-${index}`}>
+                <p className="text-sm leading-6 text-slate-600" key={`${line}-${index}`}>
                     {line.trim()}
                 </p>
             ))}
@@ -51,7 +51,7 @@ const formatDate = (value?: string) => {
         : date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
 }
 
-const cardClass = "rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+const cardClass = "rounded-xl border border-slate-200 bg-white p-6"
 
 export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
     const router = useRouter()
@@ -103,8 +103,8 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
             <MarketingShell>
                 <div className="mx-auto max-w-6xl space-y-5 px-4 py-14 sm:px-6 lg:px-8">
                     {backLink}
-                    <div className="rounded-xl border border-red-200 bg-red-50 p-6 dark:border-red-900/50 dark:bg-red-950/30">
-                        <p className="text-sm text-red-800 dark:text-red-200">{error || "This role is no longer available."}</p>
+                    <div className="rounded-xl border border-red-200 bg-red-50 p-6">
+                        <p className="text-sm text-red-800">{error || "This role is no longer available."}</p>
                     </div>
                 </div>
             </MarketingShell>
@@ -124,13 +124,13 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
                 <div className={cardClass}>
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0 space-y-3">
-                            <span className="inline-flex rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700 dark:bg-green-900/40 dark:text-green-300">
+                            <span className="inline-flex rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700">
                                 Open
                             </span>
-                            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                                 {job.job_title}
                             </h1>
-                            <div className="flex flex-wrap gap-4 text-sm text-slate-500 dark:text-slate-400">
+                            <div className="flex flex-wrap gap-4 text-sm text-slate-500">
                                 {job.company && (
                                     <span className="inline-flex items-center gap-2">
                                         <Briefcase className="h-4 w-4" />
@@ -161,19 +161,19 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
                 {/* Body */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
                     <div className={cardClass}>
-                        <h2 className="mb-4 text-lg font-semibold text-slate-900 dark:text-white">About this role</h2>
+                        <h2 className="mb-4 text-lg font-semibold text-slate-900">About this role</h2>
                         {renderRichContent(job.job_description)}
                     </div>
 
                     <div className="space-y-6">
                         {skills.length > 0 && (
                             <div className={cardClass}>
-                                <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Skills</h3>
+                                <h3 className="mb-3 text-sm font-semibold text-slate-900">Skills</h3>
                                 <div className="flex flex-wrap gap-2">
                                     {skills.map((skill) => (
                                         <span
                                             key={skill}
-                                            className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                            className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600"
                                         >
                                             {skill}
                                         </span>
@@ -183,14 +183,14 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
                         )}
 
                         <div className={cardClass}>
-                            <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Role snapshot</h3>
-                            <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+                            <h3 className="mb-3 text-sm font-semibold text-slate-900">Role snapshot</h3>
+                            <div className="space-y-3 text-sm text-slate-600">
                                 <div>
-                                    <p className="font-medium text-slate-900 dark:text-white">Experience</p>
+                                    <p className="font-medium text-slate-900">Experience</p>
                                     <p>{job.experience_min_years != null ? `${job.experience_min_years}+ years` : "Not specified"}</p>
                                 </div>
                                 <div>
-                                    <p className="font-medium text-slate-900 dark:text-white">Education</p>
+                                    <p className="font-medium text-slate-900">Education</p>
                                     <div className="mt-1">{renderRichContent(job.education_required, "Not specified")}</div>
                                 </div>
                             </div>

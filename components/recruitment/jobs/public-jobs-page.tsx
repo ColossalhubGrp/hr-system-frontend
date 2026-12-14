@@ -11,7 +11,7 @@ import { MarketingShell } from "./marketing-shell"
 const toPlainText = (value?: string) => (value ? stripHtmlToText(value) : "")
 
 const inputClass =
-    "h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+    "h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
 
 export default function PublicJobsPage() {
     const [jobs, setJobs] = useState<JobPosting[]>([])
@@ -48,13 +48,13 @@ export default function PublicJobsPage() {
     return (
         <MarketingShell>
             {/* Hero */}
-            <section className="border-b border-slate-200 dark:border-slate-800">
+            <section className="border-b border-slate-200">
                 <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
-                    <p className="text-sm font-semibold text-green-700 dark:text-green-300">Careers</p>
-                    <h1 className="mt-2 text-4xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-5xl">
+                    <p className="text-sm font-semibold text-green-700">Careers</p>
+                    <h1 className="mt-2 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
                         Open roles
                     </h1>
-                    <p className="mt-4 max-w-2xl text-lg leading-7 text-slate-600 dark:text-slate-300">
+                    <p className="mt-4 max-w-2xl text-lg leading-7 text-slate-600">
                         Browse the roles open across businesses running on Colossal Hub. Find one that fits and apply in a few minutes.
                     </p>
 
@@ -71,7 +71,7 @@ export default function PublicJobsPage() {
                             {loading && (query || location) ? (
                                 <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-primary" />
                             ) : query ? (
-                                <button onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Clear search">
+                                <button onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label="Clear search">
                                     <X className="h-4 w-4" />
                                 </button>
                             ) : null}
@@ -85,7 +85,7 @@ export default function PublicJobsPage() {
                                 className={inputClass}
                             />
                             {location && (
-                                <button onClick={() => setLocation("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Clear location">
+                                <button onClick={() => setLocation("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label="Clear location">
                                     <X className="h-4 w-4" />
                                 </button>
                             )}
@@ -99,16 +99,16 @@ export default function PublicJobsPage() {
                 {loading ? (
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         {Array.from({ length: 4 }).map((_, i) => (
-                            <div key={i} className="h-44 animate-pulse rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50" />
+                            <div key={i} className="h-44 animate-pulse rounded-xl border border-slate-200 bg-slate-50" />
                         ))}
                     </div>
                 ) : jobs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 py-16 text-center dark:border-slate-700">
-                        <p className="text-sm text-slate-500 dark:text-slate-400">No open roles right now. Check back soon.</p>
+                    <div className="rounded-xl border border-dashed border-slate-300 py-16 text-center">
+                        <p className="text-sm text-slate-500">No open roles right now. Check back soon.</p>
                     </div>
                 ) : (
                     <>
-                        <p className="mb-5 text-sm text-slate-500 dark:text-slate-400">
+                        <p className="mb-5 text-sm text-slate-500">
                             {jobs.length} open {jobs.length === 1 ? "role" : "roles"}
                         </p>
                         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -118,14 +118,14 @@ export default function PublicJobsPage() {
                                     <Link
                                         key={job.name}
                                         href={`/recruitment/jobs/${encodeURIComponent(job.name)}`}
-                                        className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 transition hover:border-primary/40 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+                                        className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 transition hover:border-primary/40 hover:shadow-md"
                                     >
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
-                                                <h2 className="text-base font-semibold leading-snug text-slate-900 group-hover:text-primary dark:text-white">
+                                                <h2 className="text-base font-semibold leading-snug text-slate-900 group-hover:text-primary">
                                                     {job.job_title}
                                                 </h2>
-                                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
                                                     {job.company && <span>{job.company}</span>}
                                                     {job.location && (
                                                         <span className="inline-flex items-center gap-1">
@@ -135,12 +135,12 @@ export default function PublicJobsPage() {
                                                     )}
                                                 </div>
                                             </div>
-                                            <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700 dark:bg-green-900/40 dark:text-green-300">
+                                            <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700">
                                                 Open
                                             </span>
                                         </div>
                                         {descriptionPreview && (
-                                            <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                                            <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">
                                                 {descriptionPreview}
                                             </p>
                                         )}

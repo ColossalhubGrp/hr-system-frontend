@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/recruitment/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHero, SegmentedTabs } from "@/components/stock/ui";
+import { DocumentDrawerProvider, useOpenDocument } from "@/components/stock/document-drawer";
 
 type Tab = "repack" | "landed" | "quality" | "putaway" | "whtypes" | "transit";
 
@@ -39,6 +40,7 @@ export default function StockOperationsPage() {
   }, []);
 
   return (
+    <DocumentDrawerProvider>
     <div className="flex flex-col gap-6 p-6">
       <PageHero
         title="Warehouse operations"
@@ -55,7 +57,23 @@ export default function StockOperationsPage() {
       {tab === "whtypes" && <WarehouseTypesTab />}
       {tab === "transit" && <TransitTab />}
     </div>
+    </DocumentDrawerProvider>
   );
+}
+
+// Whole-row open; clicks on an inner control run their own action.
+function openableRow(open: () => void) {
+  return {
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+      open();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") { e.preventDefault(); open(); }
+    },
+    tabIndex: 0,
+    role: "link" as const,
+  };
 }
 
 function Spin() {
@@ -91,7 +109,7 @@ function RepackTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareho
     { entry_type: "Consumed", item: "", qty: "1", uom: "", uoms: [] },
     { entry_type: "Produced", item: "", qty: "1", uom: "", uoms: [] },
   ]);
-  const [list, setList] = useState<Array<{ name: string; posting_date: string; source_warehouse: string; target_warehouse: string; produced_value: number; docstatus: number }>>([]);
+  const [list, setList] = useState<Array<{ name: string; posting_date: string; source_warehouse: string; target_warehouse: string; produced_value: number; summary: string | null; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -196,8 +214,9 @@ function RepackTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareho
         </div>
       </div>
       <SimpleList
-        head={["Document", "From", "To", "Value", ""]}
-        rows={list.map((r) => ({ name: r.name, cells: [r.source_warehouse, r.target_warehouse, Number(r.produced_value).toFixed(2)], docstatus: r.docstatus }))}
+        doctype="Stock Repack"
+        head={["What was made", "From", "To", "Value", ""]}
+        rows={list.map((r) => ({ name: r.name, title: r.summary || "Repack", cells: [r.source_warehouse, r.target_warehouse, Number(r.produced_value).toFixed(2)], docstatus: r.docstatus }))}
         onCancel={cancel}
       />
     </div>
@@ -212,7 +231,7 @@ function LandedTab() {
   const [receipt, setReceipt] = useState("");
   const [distributeBy, setDistributeBy] = useState<"By Amount" | "By Qty">("By Amount");
   const [charges, setCharges] = useState<Charge[]>([{ description: "Freight", amount: "" }]);
-  const [list, setList] = useState<Array<{ name: string; purchase_receipt: string; posting_date: string; total_charges: number; docstatus: number }>>([]);
+  const [list, setList] = useState<Array<{ name: string; purchase_receipt: string; posting_date: string; total_charges: number; summary: string | null; receipt_summary: string | null; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -296,8 +315,9 @@ function LandedTab() {
         </div>
       </div>
       <SimpleList
-        head={["Document", "Goods receipt", "Date", "Total", ""]}
-        rows={list.map((r) => ({ name: r.name, cells: [r.purchase_receipt, r.posting_date, Number(r.total_charges).toFixed(2)], docstatus: r.docstatus }))}
+        doctype="Stock Landed Cost"
+        head={["Costs added", "Goods received", "Date", "Total", ""]}
+        rows={list.map((r) => ({ name: r.name, title: r.summary || "Delivery costs", cells: [r.receipt_summary || r.purchase_receipt, r.posting_date, Number(r.total_charges).toFixed(2)], docstatus: r.docstatus }))}
         onCancel={cancel}
       />
     </div>
@@ -316,6 +336,7 @@ function QualityTab({ items }: { items: ItemRef[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const openDoc = useOpenDocument();
 
   const load = useCallback(async () => {
     try {
@@ -400,20 +421,21 @@ function QualityTab({ items }: { items: ItemRef[] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2.5">Document</th>
-              <th className="px-4 py-2.5">Item</th>
+              <th className="px-4 py-2.5">What was checked</th>
               <th className="px-4 py-2.5">Date</th>
               <th className="px-4 py-2.5">Result</th>
             </tr>
           </thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">Nothing yet.</td></tr>
+              <tr><td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">Nothing yet.</td></tr>
             ) : (
               list.map((r) => (
-                <tr key={r.name} className={`border-b last:border-0 hover:bg-muted/30 ${r.docstatus === 2 ? "opacity-50" : ""}`}>
-                  <td className="px-4 py-2.5 font-medium text-foreground">{r.name}</td>
-                  <td className="px-4 py-2.5 text-muted-foreground">{r.item_name || r.item}</td>
+                <tr key={r.name} {...openableRow(() => openDoc("Stock Quality Inspection", r.name))} className={`border-b last:border-0 hover:bg-muted/30 cursor-pointer ${r.docstatus === 2 ? "opacity-50" : ""}`}>
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-foreground">{r.item_name || r.item}</div>
+                    <div className="text-xs text-muted-foreground">{r.name}</div>
+                  </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.inspection_date}</td>
                   <td className="px-4 py-2.5">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.status === "Accepted" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>
@@ -731,6 +753,7 @@ function TransitTab() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const openDoc = useOpenDocument();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -776,7 +799,7 @@ function TransitTab() {
       ) : (
         <div className="flex flex-col gap-3">
           {rows.map((r) => (
-            <div key={r.name} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+            <div key={r.name} {...openableRow(() => openDoc("Stock Movement", r.name))} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 cursor-pointer hover:bg-muted/20">
               <div className="min-w-0">
                 <p className="font-medium text-foreground">{whName(r.source_warehouse)} → {whName(r.target_warehouse)}</p>
                 <p className="text-xs text-muted-foreground">Sent {r.posting_date} · value US$ {Number(r.total_amount).toFixed(2)}</p>
@@ -813,7 +836,15 @@ function PackageCheckIcon() {
 }
 
 // ── Shared cancellable document list ──────────────────────────────────
-function SimpleList({ head, rows, onCancel }: { head: string[]; rows: Array<{ name: string; cells: Array<string | number>; docstatus: number }>; onCancel: (name: string) => void }) {
+// When `doctype` is set, each row opens the detail panel and leads with the
+// plain-language `title` (reference code sits small underneath).
+function SimpleList({ head, rows, onCancel, doctype }: {
+  head: string[];
+  rows: Array<{ name: string; title?: string; cells: Array<string | number>; docstatus: number }>;
+  onCancel: (name: string) => void;
+  doctype?: string;
+}) {
+  const openDoc = useOpenDocument();
   return (
     <div className="overflow-x-auto rounded-xl border">
       <table className="w-full text-sm">
@@ -829,8 +860,17 @@ function SimpleList({ head, rows, onCancel }: { head: string[]; rows: Array<{ na
             <tr><td colSpan={head.length} className="px-4 py-10 text-center text-muted-foreground">Nothing yet.</td></tr>
           ) : (
             rows.map((r) => (
-              <tr key={r.name} className={`border-b last:border-0 hover:bg-muted/30 ${r.docstatus === 2 ? "opacity-50" : ""}`}>
-                <td className="px-4 py-2.5 font-medium text-foreground">{r.name}</td>
+              <tr key={r.name} {...(doctype ? openableRow(() => openDoc(doctype, r.name)) : {})} className={`border-b last:border-0 hover:bg-muted/30 ${doctype ? "cursor-pointer" : ""} ${r.docstatus === 2 ? "opacity-50" : ""}`}>
+                <td className="px-4 py-2.5">
+                  {r.title ? (
+                    <>
+                      <div className="font-medium text-foreground">{r.title}</div>
+                      <div className="text-xs text-muted-foreground">{r.name}</div>
+                    </>
+                  ) : (
+                    <span className="font-medium text-foreground">{r.name}</span>
+                  )}
+                </td>
                 {r.cells.map((c, i) => (
                   <td key={i} className={`px-4 py-2.5 text-muted-foreground ${i === r.cells.length - 1 ? "text-right tabular-nums" : ""}`}>{c}</td>
                 ))}

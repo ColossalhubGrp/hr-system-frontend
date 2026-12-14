@@ -24,6 +24,11 @@ const PUBLIC_PATHS = [
   // session methods (which are in GUEST_ALLOWED_POST_ENDPOINTS), and the
   // public job API are all hit during the flow, so they're all let through.
   "/recruitment/interviews",
+  // Public jobs board — anyone can browse open roles and open a job without
+  // signing in. The pages (/recruitment/jobs and /recruitment/jobs/<id>) live
+  // outside the workspace shell and read from the allow_guest /api/public/jobs
+  // API; applying prompts a login only at the point of apply.
+  "/recruitment/jobs",
   "/api/connection-details",
   "/api/frappe",
   "/api/public",

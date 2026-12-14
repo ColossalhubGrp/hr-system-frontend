@@ -106,6 +106,13 @@ const COMPANY_CARDS: SettingCardSpec[] = [
 
 const IT_CARDS: SettingCardSpec[] = [
   {
+    href: "/settings/roles",
+    icon: <Lock className="h-4 w-4" />,
+    title: "Roles & permissions",
+    desc: "Decide what each role can reach in the app — tick areas on a simple matrix, or create a new role.",
+    show: (a) => a.isItAdmin,
+  },
+  {
     href: "/settings/users",
     icon: <UsersIcon className="h-4 w-4" />,
     title: "Users & Roles",

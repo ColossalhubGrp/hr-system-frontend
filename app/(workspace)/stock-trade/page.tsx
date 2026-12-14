@@ -174,7 +174,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
   const [supplier, setSupplier] = useState("");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
-  const [list, setList] = useState<Array<{ name: string; supplier: string | null; supplier_name: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
+  const [list, setList] = useState<Array<{ name: string; supplier: string | null; supplier_name: string | null; summary: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -233,7 +233,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList rows={list.map((r) => ({ name: r.name, meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -244,7 +244,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
   const [customer, setCustomer] = useState("");
   const [customers, setCustomers] = useState<Array<{ name: string; customer_name: string }>>([]);
   const [lines, setLines] = useState<Line[]>([{ item: "", qty: "1", uom: "", rate: "", uoms: [] }]);
-  const [list, setList] = useState<Array<{ name: string; customer_name: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
+  const [list, setList] = useState<Array<{ name: string; customer_name: string | null; summary: string | null; posting_date: string; total_amount: number; docstatus: number }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -303,7 +303,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList rows={list.map((r) => ({ name: r.name, meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -891,12 +891,13 @@ function SuppliersTab() {
   );
 }
 
-// Shared submitted-document list with cancel.
+// Shared submitted-document list with cancel. The headline is "what moved"
+// (the goods summary); the reference code sits small underneath it.
 function DocList({
   rows,
   onCancel,
 }: {
-  rows: Array<{ name: string; meta: string; date: string; amount: number; docstatus: number }>;
+  rows: Array<{ name: string; title: string; meta: string; date: string; amount: number; docstatus: number }>;
   onCancel: (name: string) => void;
 }) {
   return (
@@ -904,7 +905,7 @@ function DocList({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-            <th className="px-4 py-2.5">Document</th>
+            <th className="px-4 py-2.5">What moved</th>
             <th className="px-4 py-2.5">Party</th>
             <th className="px-4 py-2.5">Date</th>
             <th className="px-4 py-2.5 text-right">Amount</th>
@@ -917,7 +918,10 @@ function DocList({
           ) : (
             rows.map((r) => (
               <tr key={r.name} className={`border-b last:border-0 hover:bg-muted/30 ${r.docstatus === 2 ? "opacity-50" : ""}`}>
-                <td className="px-4 py-2.5 font-medium text-foreground">{r.name}</td>
+                <td className="px-4 py-2.5">
+                  <div className="font-medium text-foreground">{r.title || "—"}</div>
+                  <div className="text-xs text-muted-foreground">{r.name}</div>
+                </td>
                 <td className="px-4 py-2.5 text-muted-foreground">{r.meta}</td>
                 <td className="px-4 py-2.5 text-muted-foreground">{r.date}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{Number(r.amount).toFixed(2)}</td>

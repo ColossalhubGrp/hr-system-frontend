@@ -42,6 +42,9 @@ const roleAllowedEndpointPrefixes: Record<AppRole, string[]> = {
         'colossal_stock.point_of_sale.fiscal.',
         // Read-only stock reports: balance, ledger, valuation, movements, ageing.
         'colossal_stock.api.reports.',
+        // Read-only document viewer: the plain-language detail panel opened
+        // from any stock row (receipts, movements, pick lists, shipments…).
+        'colossal_stock.api.documents.',
         // Pricing (Layer 8): price lists, item prices, promotions + live lookup.
         'colossal_stock.api.pricing.',
         // Buying/selling docs (Layer 9): suppliers, material requests,

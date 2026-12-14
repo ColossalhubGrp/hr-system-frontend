@@ -36,6 +36,15 @@ interface FrappeRequestOptions {
    * server-to-server probes like the role resolver).
    */
   sid?: string;
+  /**
+   * Call the endpoint as an anonymous guest — send NO auth at all (no sid
+   * cookie, no service Basic auth). Use for `allow_guest=True` methods
+   * (the public jobs board, job applications). Sending the service key to a
+   * guest method makes Frappe authenticate it as a user, so a stale/rotated
+   * key fails with "Invalid email or password" even though the method is
+   * public. Guest mode avoids that entirely. Ignored when `sid` is set.
+   */
+  guest?: boolean;
 }
 
 /**
@@ -53,7 +62,7 @@ export async function frappeRequest<T>(
   endpoint: string,
   options: FrappeRequestOptions = {}
 ): Promise<T> {
-  const { method = 'POST', params = {}, user, apiKey, apiSecret, sid, baseUrl } = options;
+  const { method = 'POST', params = {}, user, apiKey, apiSecret, sid, baseUrl, guest } = options;
 
   let url = `${baseUrl || FRAPPE_API_URL}/api/method/${endpoint}`;
 
@@ -64,6 +73,8 @@ export async function frappeRequest<T>(
   if (sid) {
     // User-scoped: forward the sid so Frappe applies row perms.
     headers.Cookie = `sid=${sid}`;
+  } else if (guest) {
+    // Guest-scoped: send no auth at all. The method must be allow_guest.
   } else {
     // Service-scoped: Basic auth.
     const key = apiKey || FRAPPE_API_KEY;
@@ -142,17 +153,22 @@ export async function frappeUploadFile(
     sid?: string;
     /** Frappe base URL override — the caller's tenant site. */
     baseUrl?: string;
+    /** Upload as an anonymous guest — send no auth. Mirrors frappeRequest. */
+    guest?: boolean;
   } = {}
 ): Promise<{ file_url: string }> {
-  const { apiKey, apiSecret, sid, baseUrl, ...fileOptions } = options;
+  const { apiKey, apiSecret, sid, baseUrl, guest, ...fileOptions } = options;
 
   const url = `${baseUrl || FRAPPE_API_URL}/api/method/upload_file`;
 
-  // Auth selection mirrors frappeRequest — sid preferred, Basic auth fallback.
+  // Auth selection mirrors frappeRequest — sid preferred, guest sends nothing,
+  // otherwise Basic auth fallback.
   let authHeader: string | null = null;
   let cookieHeader: string | null = null;
   if (sid) {
     cookieHeader = `sid=${sid}`;
+  } else if (guest) {
+    // Guest upload: send no auth. The site must allow guest uploads.
   } else {
     const key = apiKey || FRAPPE_API_KEY;
     const secret = apiSecret || FRAPPE_API_SECRET;

@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
           limit_start: number
           limit_page_length: number
         }>('recruitment_app.api.public_jobs_api.public_job_search', {
+          guest: true,
           params: {
             query: query || null,
             location: location || null,
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
           limit_start: number
           limit_page_length: number
         }>('recruitment_app.api.public_jobs_api.public_get_all_jobs', {
+          guest: true,
           params: {
             limit_start,
             limit_page_length,

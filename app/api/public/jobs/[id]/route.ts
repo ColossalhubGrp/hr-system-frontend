@@ -17,6 +17,7 @@ export async function GET(
   try {
     const params = await context.params
     const result = await frappeRequest('recruitment_app.api.public_jobs_api.public_get_job', {
+      guest: true,
       params: {
         job_posting: decodeURIComponent(params.id),
       },

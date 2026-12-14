@@ -20,6 +20,7 @@ export async function PUT(req: NextRequest) {
         }
 
         const result = await frappeUploadFile(file, file.name, {
+            guest: true,
             is_private: formData.get('is_private') as string | undefined,
             user: (formData.get('user') as string | null) || undefined,
         })

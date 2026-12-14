@@ -34,6 +34,7 @@ export async function POST(
             message?: string
             error?: string
         }>('recruitment_app.api.candidate_api.candidate_apply', {
+            guest: true,
             params: {
                 job_posting: jobPosting,
                 candidate_email: body.candidate_email,

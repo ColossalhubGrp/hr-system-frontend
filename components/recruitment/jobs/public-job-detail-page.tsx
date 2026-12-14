@@ -91,7 +91,7 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
     if (loading) {
         return (
             <MarketingShell>
-                <div className="mx-auto grid max-w-6xl place-items-center px-4 py-24">
+                <div className="mx-auto grid max-w-[1400px] place-items-center px-4 py-24">
                     <Loader2 className="h-6 w-6 animate-spin text-primary" />
                 </div>
             </MarketingShell>
@@ -101,7 +101,7 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
     if (error || !job) {
         return (
             <MarketingShell>
-                <div className="mx-auto max-w-6xl space-y-5 px-4 py-14 sm:px-6 lg:px-8">
+                <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-14 sm:px-6 lg:px-8">
                     {backLink}
                     <div className="rounded-xl border border-red-200 bg-red-50 p-6">
                         <p className="text-sm text-red-800">{error || "This role is no longer available."}</p>
@@ -117,7 +117,7 @@ export default function PublicJobDetailPage({ jobId }: { jobId: string }) {
 
     return (
         <MarketingShell>
-            <div className="mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-[1400px] space-y-6 px-4 py-10 sm:px-6 lg:px-8">
                 {backLink}
 
                 {/* Header */}

@@ -6,6 +6,11 @@ import {
   isEndpointAllowedForRole,
   logAccessDeny,
 } from '@/lib/recruitment/security/access-policy';
+import {
+  getCompiledPolicy,
+  capsForRoles,
+  isEndpointAllowedForCaps,
+} from '@/lib/recruitment/security/policy-cache';
 import { resolveRoleFromSid } from '@/lib/recruitment/security/sid-roles';
 import { isValidTenantSite } from '@/lib/frappe/tenant';
 
@@ -153,15 +158,40 @@ export async function POST(
     const allowGuest = isGuestAllowedEndpoint(endpoint);
 
     if (!allowGuest) {
-      if (!session || !role) {
+      // A valid sid is always required for non-guest endpoints. `role` (the
+      // coarse AppRole) may be null — capability resolution uses the caller's
+      // raw Frappe roles, not the coarse bucket.
+      if (!session) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      if (!endpoint || !isEndpointAllowedForRole(endpoint, role)) {
+
+      // Data-driven gate: fetch the compiled policy from the same base this
+      // request forwards to, authenticated with the caller's sid. On any
+      // failure `policy` is null and we fall back to the baked-in allow-list
+      // (today's behaviour) — never open, never a lockout.
+      const policy = await getCompiledPolicy(tenantBaseFrom(req), sid ?? undefined);
+
+      let allowed: boolean;
+      if (policy) {
+        const caps = capsForRoles(session.rawRoles, policy);
+        allowed = !!endpoint && isEndpointAllowedForCaps(endpoint, caps, policy);
+      } else {
+        // Fail-safe: the legacy coarse-role check. Preserves the old
+        // `!role => 401` so a policy outage degrades to prior behaviour.
+        if (!role) {
+          return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        allowed = !!endpoint && isEndpointAllowedForRole(endpoint, role);
+      }
+
+      if (!allowed) {
         logAccessDeny({
           scope: 'api-endpoint',
           role,
           target: endpoint,
-          reason: 'endpoint_not_allowed_for_role',
+          reason: policy
+            ? 'endpoint_capability_not_held'
+            : 'endpoint_not_allowed_for_role',
           method: req.method,
           ip: req.headers.get('x-forwarded-for'),
           userAgent: req.headers.get('user-agent'),

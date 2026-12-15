@@ -1,6 +1,12 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { ROLE_GROUPS, getMyAccess, hasAnyRole, type RoleGroup } from "./roles";
+import {
+  getMyAccess,
+  getMyCaps,
+  groupAllowed,
+  hasAnyRole,
+  type RoleGroup,
+} from "./roles";
 
 /**
  * Server-side guard for Server Components. Call at the top of any page that
@@ -16,7 +22,10 @@ export async function requireGroup(
   fromPath?: string,
 ): Promise<void> {
   const access = await getMyAccess();
-  if (hasAnyRole(access.roles, ROLE_GROUPS[group])) return;
+  // Capability-based when the policy is loaded (console-controlled), else the
+  // ROLE_GROUPS fallback — same decision getMyAccess's flags use.
+  const caps = await getMyCaps();
+  if (groupAllowed(access.roles, caps, group)) return;
   const url = fromPath
     ? `/forbidden?from=${encodeURIComponent(fromPath)}&need=${encodeURIComponent(group)}`
     : `/forbidden?need=${encodeURIComponent(group)}`;

@@ -1,6 +1,10 @@
 import "server-only";
 import { frappeCall } from "./client";
 import { readSession } from "./session";
+import {
+  capsForRoles,
+  type CompiledPolicy,
+} from "@/lib/recruitment/security/policy-cache";
 
 /**
  * Roles named in SRS §3.2.2, all provisioned as Frappe Roles via the
@@ -219,6 +223,57 @@ export const ROLE_GROUPS = {
 
 export type RoleGroup = keyof typeof ROLE_GROUPS;
 
+/**
+ * Maps each route/nav role bundle to the capability code that gates it in the
+ * UI-managed policy (see recruitment_app.access.catalog). When the compiled
+ * policy is available, route + sidebar gating checks the caller's capabilities
+ * against this map; otherwise it falls back to ROLE_GROUPS. Groups left out
+ * (e.g. PLATFORM_OPERATOR) always use the ROLE_GROUPS fallback.
+ *
+ * The mapping is chosen so that, for every shipped persona, the capability
+ * check reproduces ROLE_GROUPS membership — the one intentional difference is
+ * that HR Operations / HR User / HR Officer, who already hold recruitment
+ * endpoint access, also see the Recruit nav (tunable per-role in the console).
+ */
+export const GROUP_TO_CAP: Partial<Record<RoleGroup, string>> = {
+  HR_ADMIN: "people.manage",
+  HR_ANY: "people.view",
+  PAYROLL_ADMIN: "payroll.run",
+  PAYROLL_REVIEWER: "payroll.review",
+  PAYROLL_ANY: "payroll.view",
+  ACCOUNTING: "accounting.access",
+  SHIFT_ADMIN: "shift.manage",
+  LINE_MANAGER: "team.manage",
+  RECRUITER: "recruit.access",
+  EXECUTIVE_VIEWER: "analytics.view",
+  AUDITOR: "audit.view",
+  DATA_STEWARD: "steward.manage",
+  IT_ADMIN: "it.admin",
+  SETTINGS_ANY: "settings.view",
+  ALUMNI_ONLY: "alumni.access",
+  EMPLOYEE_ANY: "self.access",
+  // PLATFORM_OPERATOR intentionally omitted — System-Manager-only, routes
+  // disabled; stays on the ROLE_GROUPS fallback.
+};
+
+/**
+ * True when `group` is satisfied. When the compiled policy is loaded (`caps`
+ * non-null) and the group has a capability mapping, the check is
+ * capability-based — so the roles console controls it. Otherwise it falls back
+ * to ROLE_GROUPS membership (today's behaviour), which is also what happens if
+ * the policy can't be fetched. System Manager / Administrator hold every
+ * capability, so they never lose access under the policy path.
+ */
+export function groupAllowed(
+  roles: ReadonlySet<string>,
+  caps: Set<string> | null,
+  group: RoleGroup,
+): boolean {
+  const cap = GROUP_TO_CAP[group];
+  if (caps && cap) return caps.has(cap);
+  return isInGroup(roles, group);
+}
+
 type MyRolesResponse = { user: string; roles: string[] };
 
 /**
@@ -256,6 +311,40 @@ export async function getMyRoles(): Promise<Set<string>> {
   } catch {
     return new Set();
   }
+}
+
+// Capabilities are cached per-sid alongside roles. `null` means the compiled
+// policy couldn't be fetched (e.g. the backend method isn't deployed yet) —
+// callers then fall back to ROLE_GROUPS, so route/nav gating degrades to
+// today's behaviour rather than locking anyone out.
+let capsCached: { sid: string; caps: Set<string> | null } | null = null;
+
+/**
+ * The signed-in user's capability set, derived from the compiled access policy
+ * and their Frappe roles (with candidate/employer exclusivity). Returns null if
+ * the policy can't be loaded — the fail-safe signal for ROLE_GROUPS fallback.
+ */
+export async function getMyCaps(): Promise<Set<string> | null> {
+  const session = readSession();
+  if (!session.sid || !session.userId) return null;
+
+  if (capsCached && capsCached.sid === session.sid) return capsCached.caps;
+
+  let caps: Set<string> | null = null;
+  try {
+    const roles = await getMyRoles();
+    const policy = await frappeCall<CompiledPolicy>({
+      method: "recruitment_app.api.access_policy.get_access_policy",
+      as: "user",
+    });
+    if (policy && policy.roles && policy.endpoints) {
+      caps = capsForRoles([...roles].map((r) => r.toLowerCase()), policy);
+    }
+  } catch {
+    caps = null;
+  }
+  capsCached = { sid: session.sid, caps };
+  return caps;
 }
 
 /** True if the user has ANY of the given roles. */
@@ -321,41 +410,46 @@ export type MyAccess = {
 
 export async function getMyAccess(): Promise<MyAccess> {
   const roles = await getMyRoles();
+  // When the compiled policy is available, group checks are capability-based
+  // (the roles console controls them); otherwise ROLE_GROUPS. `inGroup` hides
+  // that choice from every flag below.
+  const caps = await getMyCaps();
+  const inGroup = (g: RoleGroup) => groupAllowed(roles, caps, g);
 
   // Alumni-only means: has the Alumni role AND no other "active workforce"
   // role. An ex-employee who is now an HR consultant (hypothetically) would
   // not be alumni-only.
   const isAlumni = roles.has(ROLE.ALUMNI);
   const activeWorkforce =
-    isInGroup(roles, "HR_ANY") ||
-    isInGroup(roles, "PAYROLL_ADMIN") ||
-    isInGroup(roles, "PAYROLL_REVIEWER") ||
-    isInGroup(roles, "LINE_MANAGER") ||
-    isInGroup(roles, "RECRUITER") ||
-    isInGroup(roles, "EXECUTIVE_VIEWER") ||
-    isInGroup(roles, "AUDITOR") ||
-    isInGroup(roles, "DATA_STEWARD") ||
-    isInGroup(roles, "IT_ADMIN") ||
+    inGroup("HR_ANY") ||
+    inGroup("PAYROLL_ADMIN") ||
+    inGroup("PAYROLL_REVIEWER") ||
+    inGroup("LINE_MANAGER") ||
+    inGroup("RECRUITER") ||
+    inGroup("EXECUTIVE_VIEWER") ||
+    inGroup("AUDITOR") ||
+    inGroup("DATA_STEWARD") ||
+    inGroup("IT_ADMIN") ||
     roles.has(ROLE.EMPLOYEE);
 
   return {
     roles,
-    isHrAdmin: isInGroup(roles, "HR_ADMIN"),
-    isHrAny: isInGroup(roles, "HR_ANY"),
-    isPayrollAdmin: isInGroup(roles, "PAYROLL_ADMIN"),
-    isPayrollReviewer: isInGroup(roles, "PAYROLL_REVIEWER"),
-    isPayrollAny: isInGroup(roles, "PAYROLL_ANY"),
-    isAccountingAny: isInGroup(roles, "ACCOUNTING"),
-    isShiftAdmin: isInGroup(roles, "SHIFT_ADMIN"),
-    isLineManager: isInGroup(roles, "LINE_MANAGER"),
-    isRecruiter: isInGroup(roles, "RECRUITER"),
-    isExecutiveViewer: isInGroup(roles, "EXECUTIVE_VIEWER"),
-    isAuditor: isInGroup(roles, "AUDITOR"),
-    isDataSteward: isInGroup(roles, "DATA_STEWARD"),
-    isItAdmin: isInGroup(roles, "IT_ADMIN"),
-    isSettingsAny: isInGroup(roles, "SETTINGS_ANY"),
-    isPlatformOperator: isInGroup(roles, "PLATFORM_OPERATOR"),
+    isHrAdmin: inGroup("HR_ADMIN"),
+    isHrAny: inGroup("HR_ANY"),
+    isPayrollAdmin: inGroup("PAYROLL_ADMIN"),
+    isPayrollReviewer: inGroup("PAYROLL_REVIEWER"),
+    isPayrollAny: inGroup("PAYROLL_ANY"),
+    isAccountingAny: inGroup("ACCOUNTING"),
+    isShiftAdmin: inGroup("SHIFT_ADMIN"),
+    isLineManager: inGroup("LINE_MANAGER"),
+    isRecruiter: inGroup("RECRUITER"),
+    isExecutiveViewer: inGroup("EXECUTIVE_VIEWER"),
+    isAuditor: inGroup("AUDITOR"),
+    isDataSteward: inGroup("DATA_STEWARD"),
+    isItAdmin: inGroup("IT_ADMIN"),
+    isSettingsAny: inGroup("SETTINGS_ANY"),
+    isPlatformOperator: inGroup("PLATFORM_OPERATOR"),
     isAlumniOnly: isAlumni && !activeWorkforce,
-    isEmployee: isInGroup(roles, "EMPLOYEE_ANY"),
+    isEmployee: inGroup("EMPLOYEE_ANY"),
   };
 }

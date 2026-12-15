@@ -407,7 +407,19 @@ export const NAV: NavItem[] = [
   // ERPNext modules — admin-only by default. (Accounting is handled
   // further up with its own 11-section child list, so it doesn't
   // appear here.)
-  { label: "Sales", href: "/sales", icon: TrendingUp, requires: "HR_ADMIN" },
+  {
+    label: "Sales",
+    href: "/sales",
+    icon: TrendingUp,
+    requires: "HR_ADMIN",
+    children: [
+      { label: "Overview", href: "/sales", requires: "HR_ADMIN" },
+      { label: "Quotations", href: "/sales/quotations", requires: "HR_ADMIN" },
+      { label: "Sales Orders", href: "/sales/sales-orders", requires: "HR_ADMIN" },
+      { label: "Customers", href: "/sales/customers", requires: "HR_ADMIN" },
+      { label: "Customer Groups", href: "/sales/customer-groups", requires: "HR_ADMIN" },
+    ],
+  },
 
   // One "Stock" hub holds the whole inventory + retail suite, so these
   // sub-surfaces sit together instead of scattering across the rail.
@@ -428,6 +440,18 @@ export const NAV: NavItem[] = [
       { label: "Settings", href: "/stock-settings", requires: "HR_ADMIN" },
     ],
   },
-  { label: "Buying", href: "/buying", icon: ShoppingCart, requires: "HR_ADMIN" },
+  {
+    label: "Buying",
+    href: "/buying",
+    icon: ShoppingCart,
+    requires: "HR_ADMIN",
+    children: [
+      { label: "Overview", href: "/buying", requires: "HR_ADMIN" },
+      { label: "Supplier Quotes", href: "/buying/supplier-quotations", requires: "HR_ADMIN" },
+      { label: "Purchase Orders", href: "/buying/purchase-orders", requires: "HR_ADMIN" },
+      { label: "Suppliers", href: "/buying/suppliers", requires: "HR_ADMIN" },
+      { label: "Supplier Groups", href: "/buying/supplier-groups", requires: "HR_ADMIN" },
+    ],
+  },
   { label: "Manufacturing", href: "/manufacturing", icon: Factory, requires: "HR_ADMIN", soon: true },
 ];

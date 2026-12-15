@@ -1,169 +1,132 @@
 import Link from "next/link";
 import type { Route } from "next";
 import {
-  ShoppingBag,
-  Truck,
-  Layers,
-  ReceiptText,
-  Wallet,
-  FileInput,
-  BarChart3,
-  ChevronRight,
+  ShoppingCart, FileText, ClipboardList, Truck, Layers, ReceiptText, Wallet, FileInput,
+  Plus, Clock, Coins, ChevronRight, PackageCheck,
 } from "lucide-react";
+import { PageHeader } from "@/components/common/page-header";
+import { SummaryTile } from "@/components/common/summary-tile";
+import { StatusPill } from "@/components/common/status-pill";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { ORDER_STATUS_TONES } from "@/components/stock-docs/status-tones";
+import { PipelineCard } from "@/components/stock-docs/pipeline-card";
+import { listSupplierQuotations } from "@/lib/frappe/buying/supplier-quotation";
+import { listPurchaseOrders } from "@/lib/frappe/buying/purchase-order";
 
 export const metadata = { title: "Buying · Colossal Hub" };
 export const dynamic = "force-dynamic";
 
-type Row = {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  desc: string;
-  status: "live" | "pending";
-};
-
-type Section = { id: string; label: string; subtitle: string; rows: Row[] };
-
-const SECTIONS: Section[] = [
-  {
-    id: "shortcuts",
-    label: "Shortcuts",
-    subtitle: "Everyday actions — suppliers, bills, payments.",
-    rows: [
-      { label: "Suppliers", href: "/buying/suppliers", icon: Truck, desc: "The list of parties you buy from. Purchase Invoices and payments key off this.", status: "live" },
-      { label: "Purchase Invoice", href: "/accounting/purchase-invoices", icon: ReceiptText, desc: "Record supplier bills and track outstanding payables.", status: "live" },
-      { label: "Payment Entry", href: "/accounting/payment-entries", icon: Wallet, desc: "Pay a supplier and match the payment to the bills it settles.", status: "live" },
-      { label: "Accounts Payable", href: "/accounting/reports/accounts-payable", icon: FileInput, desc: "Who you owe, aged into 30 / 60 / 90 / 120-day buckets.", status: "live" },
-    ],
-  },
-  {
-    id: "suppliers",
-    label: "Suppliers",
-    subtitle: "The people and companies you buy from.",
-    rows: [
-      { label: "Suppliers", href: "/buying/suppliers", icon: Truck, desc: "Create, edit and browse individual supplier records.", status: "live" },
-      { label: "Supplier Groups", href: "/buying/supplier-groups", icon: Layers, desc: "Buckets suppliers belong to (Materials, Services, Utilities…) — used for reporting.", status: "live" },
-    ],
-  },
-  {
-    id: "transactions",
-    label: "Transactions",
-    subtitle: "What you record from suppliers and what you send them.",
-    rows: [
-      { label: "Purchase Invoice", href: "/accounting/purchase-invoices", icon: ReceiptText, desc: "Bills from suppliers. Lives under Accounting; linked here for convenience.", status: "live" },
-      { label: "Payment Entry", href: "/accounting/payment-entries", icon: Wallet, desc: "Payments to suppliers, allocated against their bills.", status: "live" },
-    ],
-  },
-  {
-    id: "reports",
-    label: "Reports",
-    subtitle: "How much is owed and to whom.",
-    rows: [
-      { label: "Accounts Payable", href: "/accounting/reports/accounts-payable", icon: FileInput, desc: "Money you owe suppliers, aged into 30 / 60 / 90 / 120-day buckets.", status: "live" },
-      { label: "General Ledger", href: "/accounting/reports/general-ledger", icon: BarChart3, desc: "Every posting — filter by a supplier's payable account to see their history.", status: "live" },
-    ],
-  },
-];
-
-export default function BuyingLandingPage() {
-  return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ShoppingBag className="h-3.5 w-3.5" />
-          Buying
-        </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          Buying
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Suppliers, purchase invoices and payments — everything on the way out.
-        </p>
-      </header>
-
-      <Tabs defaultValue={SECTIONS[0].id} className="flex flex-col gap-3">
-        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/40 p-1">
-          {SECTIONS.map((s) => (
-            <TabsTrigger key={s.id} value={s.id} className="text-xs sm:text-sm">
-              {s.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {SECTIONS.map((s) => (
-          <TabsContent key={s.id} value={s.id} className="m-0">
-            <SectionTable subtitle={s.subtitle} rows={s.rows} />
-          </TabsContent>
-        ))}
-      </Tabs>
-    </div>
-  );
+function money(n: number): string {
+  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function SectionTable({ subtitle, rows }: { subtitle: string; rows: Row[] }) {
+const QUICK_ACTIONS = [
+  { label: "Supplier Quotes", href: "/buying/supplier-quotations", icon: FileText, desc: "Prices suppliers have quoted." },
+  { label: "Purchase Orders", href: "/buying/purchase-orders", icon: ClipboardList, desc: "Confirmed orders awaiting goods." },
+  { label: "Suppliers", href: "/buying/suppliers", icon: Truck, desc: "Who you buy from." },
+  { label: "Supplier Groups", href: "/buying/supplier-groups", icon: Layers, desc: "Segments for reporting." },
+  { label: "Purchase Invoices", href: "/accounting/purchase-invoices", icon: ReceiptText, desc: "Record supplier bills." },
+  { label: "Payments", href: "/accounting/payment-entries", icon: Wallet, desc: "Pay suppliers, match to bills." },
+  { label: "Accounts Payable", href: "/accounting/reports/accounts-payable", icon: FileInput, desc: "Who you owe, aged." },
+];
+
+export default async function BuyingLandingPage() {
+  const [quotes, orders] = await Promise.all([listSupplierQuotations({ limit: 500 }), listPurchaseOrders({ limit: 500 })]);
+  const recentOrders = orders.rows.slice(0, 6);
+
   return (
-    <Card>
-      <CardContent className="p-0">
-        <p className="border-b border-border px-4 py-2 text-[11px] text-muted-foreground">
-          {subtitle}
-        </p>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Item</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead className="w-8" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => {
-              const Icon = r.icon;
-              return (
-                <TableRow key={`${r.href}:${r.label}`} className="group">
-                  <TableCell className="align-top font-medium">
-                    <Link
-                      href={r.href as Route}
-                      className="flex items-center gap-2 text-foreground hover:underline"
-                    >
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
-                        <Icon className="h-4 w-4" />
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        icon={ShoppingCart}
+        crumb="Operations · Buying"
+        title="Buying"
+        subtitle="Quote, order, receive, pay — the whole way a purchase moves, in one place."
+        actions={
+          <div className="flex items-center gap-2">
+            <Link href={"/buying/supplier-quotations/new" as Route} className="inline-flex h-10 items-center gap-1.5 rounded-chip border border-input px-4 text-sm font-semibold hover:bg-muted/40 focus-ring">
+              <Plus className="h-4 w-4" /> Quote
+            </Link>
+            <Link href={"/buying/purchase-orders/new" as Route} className="inline-flex h-10 items-center gap-1.5 rounded-chip bg-ink-800 px-4 text-sm font-semibold text-white transition hover:bg-ink-700 focus-ring">
+              <Plus className="h-4 w-4" /> Order
+            </Link>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <SummaryTile label="Open quotes" value={quotes.counts.open} hint="Awaiting a decision" icon={FileText} tone="ink" href="/buying/supplier-quotations?status=Submitted" />
+        <SummaryTile label="Quote value in play" value={money(quotes.counts.openValue)} hint="Being considered" icon={Coins} tone="ash" />
+        <SummaryTile label="Open orders" value={orders.counts.open} hint="Awaiting goods" icon={Clock} tone="ink" href="/buying/purchase-orders?status=Submitted" />
+        <SummaryTile label="Order value to receive" value={money(orders.counts.openValue)} hint="Committed, not yet in" icon={Coins} tone="ash" />
+      </div>
+
+      <PipelineCard
+        title="Buying pipeline"
+        stages={[
+          { label: "Draft", value: quotes.counts.draft + orders.counts.draft, tone: "bg-amber-400" },
+          { label: "Open", value: quotes.counts.open + orders.counts.open, tone: "bg-primary" },
+          { label: "Accepted / received", value: quotes.counts.won + orders.counts.received, tone: "bg-mint-400" },
+        ]}
+      />
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Jump to</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {QUICK_ACTIONS.map((a) => {
+            const Icon = a.icon;
+            return (
+              <Link key={a.href} href={a.href as Route} className="group focus-ring rounded-card">
+                <Card className="h-full transition group-hover:border-primary/40">
+                  <CardContent className="flex items-start gap-3 p-4">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <div className="flex flex-col">
+                      <span className="flex items-center gap-1 font-semibold text-foreground">
+                        {a.label}
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-foreground" />
                       </span>
-                      {r.label}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="align-top text-muted-foreground">
-                    <Link href={r.href as Route} className="block">
-                      {r.desc}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right align-top">
-                    <Link
-                      href={r.href as Route}
-                      className="inline-flex text-muted-foreground group-hover:text-foreground"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Link>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+                      <span className="text-xs text-muted-foreground">{a.desc}</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Recent orders</h2>
+          <Link href={"/buying/purchase-orders" as Route} className="text-xs font-semibold text-primary hover:underline">View all</Link>
+        </div>
+        <Card className="overflow-hidden p-0">
+          {recentOrders.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-10 text-center">
+              <PackageCheck className="h-8 w-8 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">No purchase orders yet.</p>
+              <Link href={"/buying/purchase-orders/new" as Route} className="text-sm font-semibold text-primary hover:underline">Create the first one</Link>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border">
+              {recentOrders.map((o) => (
+                <li key={o.name}>
+                  <Link href={`/buying/purchase-orders/${encodeURIComponent(o.name)}` as Route} className="flex items-center gap-3 px-4 py-3 transition hover:bg-accent/50">
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm font-semibold text-foreground">{o.supplierName ?? o.supplier}</span>
+                      <span className="truncate text-xs text-muted-foreground">{o.name} · {o.summary}</span>
+                    </div>
+                    <span className="hidden text-right text-sm tabular-nums text-foreground sm:block">{money(o.totalAmount)}</span>
+                    <StatusPill status={o.status} tones={ORDER_STATUS_TONES} />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </section>
+    </div>
   );
 }

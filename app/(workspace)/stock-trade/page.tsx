@@ -247,7 +247,7 @@ function ReceiveTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList doctype="Stock Purchase Receipt" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList doctype="Stock Purchase Receipt" partyLabel="Supplier" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.supplier_name || r.supplier || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -310,7 +310,7 @@ function DeliverTab({ items, warehouses }: { items: ItemRef[]; warehouses: Wareh
           <Toast msg={msg} />
         </div>
       </div>
-      <DocList doctype="Stock Delivery Note" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
+      <DocList doctype="Stock Delivery Note" partyLabel="Customer" rows={list.map((r) => ({ name: r.name, title: r.summary || "—", meta: r.customer_name || "—", date: r.posting_date, amount: r.total_amount, docstatus: r.docstatus }))} onCancel={cancel} />
     </div>
   );
 }
@@ -913,10 +913,14 @@ function DocList({
   rows,
   onCancel,
   doctype,
+  partyLabel = "Party",
 }: {
   rows: Array<{ name: string; title: string; meta: string; date: string; amount: number; docstatus: number }>;
   onCancel: (name: string) => void;
   doctype: string;
+  /** Header for the counterparty column — "Supplier" when receiving,
+   *  "Customer" when delivering. Defaults to the generic "Party". */
+  partyLabel?: string;
 }) {
   const openDoc = useOpenDocument();
   return (
@@ -925,7 +929,7 @@ function DocList({
         <thead>
           <tr className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <th className="px-4 py-2.5">What moved</th>
-            <th className="px-4 py-2.5">Party</th>
+            <th className="px-4 py-2.5">{partyLabel}</th>
             <th className="px-4 py-2.5">Date</th>
             <th className="px-4 py-2.5 text-right">Amount</th>
             <th className="px-4 py-2.5"></th>

@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Package,
   ShoppingCart,
+  Store,
   Factory,
   type LucideIcon,
 } from "lucide-react";
@@ -95,6 +96,7 @@ export const GROUP_BY_ITEM: Record<string, NavGroupId> = {
 
   "Sales": "operations",
   "Stock": "operations",
+  "Point of sale": "operations",
   "Buying": "operations",
   "Manufacturing": "operations",
 
@@ -421,8 +423,9 @@ export const NAV: NavItem[] = [
     ],
   },
 
-  // One "Stock" hub holds the whole inventory + retail suite, so these
-  // sub-surfaces sit together instead of scattering across the rail.
+  // The "Stock" hub holds the inventory warehouse suite. Point of sale is
+  // its own top-level entry (below) so the till is one click from the rail
+  // rather than buried under Stock.
   {
     label: "Stock",
     href: "/stock",
@@ -432,13 +435,21 @@ export const NAV: NavItem[] = [
       // matchPrefixes keeps "Items & stock" active on deep /stock/* routes
       // without lighting up on sibling /stock-* pages (strict equality elsewhere).
       { label: "Items & stock", href: "/stock", requires: "HR_ADMIN", matchPrefixes: ["/stock/"] },
-      { label: "Point of sale", href: "/pos", requires: "HR_ADMIN" },
       { label: "Goods in & out", href: "/stock-trade", requires: "HR_ADMIN" },
       { label: "Warehouse operations", href: "/stock-operations", requires: "HR_ADMIN" },
       { label: "Pricing & promotions", href: "/pricing", requires: "HR_ADMIN" },
       { label: "Reports", href: "/stock-reports", requires: "HR_ADMIN" },
       { label: "Settings", href: "/stock-settings", requires: "HR_ADMIN" },
     ],
+  },
+
+  // Point of sale — the retail till, split out from the Stock hub so it
+  // sits on the rail in its own right.
+  {
+    label: "Point of sale",
+    href: "/pos",
+    icon: Store,
+    requires: "HR_ADMIN",
   },
   {
     label: "Buying",

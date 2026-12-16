@@ -21,6 +21,23 @@
     --surface: 255 255 255;          /* white */
     --hairline: 229 232 238;         /* slightly lighter than slate-200 */
 
+    /* --- Chart palette (light) ---------------------------------------
+     * Single source of truth for chart colour; see lib/charts/palette.ts
+     * for the rationale (Storytelling-with-Data brief) and the validation.
+     * Stored as full hex (consumed directly in SVG fill/stroke via
+     * `var(--chart-N)`), unlike the rgb-triple tokens above. The dark set
+     * lives under `.dark`. */
+    --chart-accent:  #203060;        /* brand navy — the insight */
+    --chart-context: #AAB1C2;        /* recessive grey — context / prior */
+    --chart-1: #2B6DB4;
+    --chart-2: #F47230;
+    --chart-3: #00B894;
+    --chart-4: #F2A600;
+    --chart-5: #EE7FAC;
+    --chart-6: #008A17;
+    --chart-7: #6A4CE2;
+    --chart-8: #EC4647;
+
     /* --- Brand palette (constant across themes) --- */
     --ink: 36 54 101;                /* #243665 — Colossal Navy (brand brief 6.2) */
     --ink-50:  235 238 245;
@@ -127,6 +144,20 @@
     --canvas:   10 15 32;             /* near-black navy */
     --surface:  20 28 54;             /* slate-900ish, +brand navy */
     --hairline: 44 55 90;             /* subdued ink separator */
+
+    /* --- Chart palette (dark) --- navy is too dark on the dark surface,
+     * so the accent steps to a brand blue; the categorical order is the
+     * same eight hues re-stepped for the dark ground (both validated). */
+    --chart-accent:  #4A90D9;
+    --chart-context: #5C6474;
+    --chart-1: #4A90D9;
+    --chart-2: #E76624;
+    --chart-3: #23A6AC;
+    --chart-4: #D28E05;
+    --chart-5: #E24D8B;
+    --chart-6: #0AAC23;
+    --chart-7: #9887EF;
+    --chart-8: #EB6263;
 
     /* Ash scale FLIPS so `text-ash-500` stays "the muted colour
      * on the current ground". ash-700/800/900 become near-white

@@ -7,13 +7,10 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   LabelList,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -31,7 +28,6 @@ import {
   LineChart as LineIcon,
   Loader2,
   Maximize2,
-  PieChart as PieIcon,
   Table as TableIcon,
   TrendingDown,
   TrendingUp,
@@ -50,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
+import { chartAccent, chartContext, chartSeries } from "@/lib/charts/palette";
 import type { AnalyzeData, AnalyzeResponse, CompareMode, VizSpec } from "./types";
 
 /**
@@ -93,7 +90,10 @@ export function VizRenderer({
 
 // ── ChartCard: toolbar + state + body ─────────────────────────────
 
-type ChartMode = "auto" | "bar" | "bar_h" | "line" | "area" | "donut" | "table";
+// "donut" is intentionally absent — part-to-whole is shown as a horizontal
+// bar per the Storytelling-with-Data brief. A donut the coordinator still
+// emits is coerced to a horizontal bar in ChartSwitch below.
+type ChartMode = "auto" | "bar" | "bar_h" | "line" | "area" | "table";
 type CompareChoice = "none" | CompareMode;
 
 function ChartCard({
@@ -171,7 +171,7 @@ function ChartCard({
   }, [viz.viz_type, viz.category_field, activeData]);
   const effectiveType = mode === "auto" ? autoType : mode;
   const hasSort = ["bar", "bar_h", "donut"].includes(effectiveType);
-  const hasTopN = activeData.row_count > 5 && ["bar", "bar_h", "line", "area", "donut", "table"].includes(effectiveType);
+  const hasTopN = activeData.row_count > 5 && ["bar", "bar_h", "line", "area", "table"].includes(effectiveType);
 
   const sortedData = useMemo(() => {
     if (!hasSort) return activeData.rows;
@@ -257,7 +257,6 @@ const CHART_TYPE_ICONS: Record<ChartMode, React.ReactNode> = {
   bar_h: <BarChartHorizontal className="h-3.5 w-3.5" />,
   line: <LineIcon className="h-3.5 w-3.5" />,
   area: <LineIcon className="h-3.5 w-3.5" />,
-  donut: <PieIcon className="h-3.5 w-3.5" />,
   table: <TableIcon className="h-3.5 w-3.5" />,
 };
 
@@ -267,7 +266,6 @@ const CHART_TYPE_LABELS: Record<ChartMode, string> = {
   bar_h: "Horizontal bar",
   line: "Line",
   area: "Area",
-  donut: "Donut",
   table: "Table",
 };
 
@@ -360,7 +358,7 @@ function Toolbar(props: {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
-          {(["auto", "bar", "bar_h", "line", "area", "donut", "table"] as ChartMode[]).map((t) => (
+          {(["auto", "bar", "bar_h", "line", "area", "table"] as ChartMode[]).map((t) => (
             <DropdownMenuItem
               key={t}
               onSelect={() => onTypeChange(t)}
@@ -498,7 +496,8 @@ function ChartBody({
     case "area":
       return <AreaView data={data} viz={viz} tall={tall} />;
     case "donut":
-      return <DonutView data={data} viz={viz} tall={tall} />;
+      // Part-to-whole renders as a horizontal bar (SWD brief: no donuts).
+      return <BarView data={data} viz={viz} tall={tall} horizontal />;
     case "grouped_bar":
       return <GroupedBarView data={data} viz={viz} tall={tall} />;
     case "bar_h":
@@ -513,10 +512,10 @@ function ChartBody({
 
 // ── Chart theme ────────────────────────────────────────────────────
 
-const SERIES_COLORS = [
-  "#4f46e5", "#0ea5e9", "#10b981", "#f59e0b",
-  "#ef4444", "#8b5cf6", "#14b8a6", "#f97316",
-];
+// Chart colour comes from the shared palette (lib/charts/palette.ts):
+// `chartAccent` for the single-series insight, `chartSeries(i)` for genuine
+// multi-series identity, `chartContext` for the prior-period / context series.
+//
 // +30px vs pre-legend baseline so the top legend doesn't compress the
 // plot area or overlap value labels ($45.2k, 5, 12.3%, …) rendered
 // above bars/lines/areas.
@@ -531,12 +530,12 @@ const AXIS_TICK = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
 // at the top. Do not swap `verticalAlign` back to `"bottom"`.
 const TOP_LEGEND_STYLE = { fontSize: 11, paddingBottom: 8 } as const;
 
-// Distinct color for the "Prior" series in compare mode. Using a
-// visibly lighter shade rather than fillOpacity because Recharts'
-// Legend swatch renders with the raw `fill` value and ignores
-// opacity — so an opacity-only prior series looked identical to
-// current in the legend.
-const PRIOR_COLOR = "#c7d2fe"; // indigo-200
+// The "Prior" series in compare mode uses the shared context grey
+// (`chartContext`) — recessive against the navy accent, and a distinct
+// solid swatch in the legend rather than an opacity-only fill (Recharts'
+// legend swatch ignores opacity, so an opacity-only prior looked identical
+// to current).
+const PRIOR_COLOR = chartContext;
 
 // ── KPI Tile ──────────────────────────────────────────────────────
 
@@ -699,7 +698,7 @@ function BarView({
           </>
         )}
         <Tooltip
-          cursor={{ fill: "rgba(79,70,229,0.06)" }}
+          cursor={{ fill: "rgba(100,116,139,0.10)" }}
           content={<CustomTooltip metric={data.metric} hasCompare={hasCompare} />}
         />
         <Legend
@@ -720,7 +719,7 @@ function BarView({
         <Bar
           dataKey="value"
           name={data.metric.name}
-          fill={SERIES_COLORS[0]}
+          fill={chartAccent}
           radius={4}
           barSize={barSize}
         >
@@ -789,7 +788,7 @@ function LineView({
         />
         <YAxis tick={AXIS_TICK} tickFormatter={(v) => formatCompact(v)} />
         <Tooltip
-          cursor={{ stroke: SERIES_COLORS[0], strokeWidth: 1, strokeDasharray: "3 3" }}
+          cursor={{ stroke: chartAccent, strokeWidth: 1, strokeDasharray: "3 3" }}
           content={<CustomTooltip metric={data.metric} hasCompare={hasCompare} />}
         />
         <Legend
@@ -814,9 +813,9 @@ function LineView({
           type="monotone"
           dataKey="value"
           name={data.metric.name}
-          stroke={SERIES_COLORS[0]}
+          stroke={chartAccent}
           strokeWidth={2.5}
-          dot={{ r: 3, fill: SERIES_COLORS[0] }}
+          dot={{ r: 3, fill: chartAccent }}
           activeDot={{ r: 6 }}
         >
           <LabelList
@@ -861,7 +860,7 @@ function StackedLineInner({ data, viz, height }: { data: AnalyzeData; viz: VizSp
         />
         <YAxis tick={AXIS_TICK} tickFormatter={(v) => formatCompact(v)} />
         <Tooltip
-          cursor={{ stroke: SERIES_COLORS[0], strokeWidth: 1, strokeDasharray: "3 3" }}
+          cursor={{ stroke: chartAccent, strokeWidth: 1, strokeDasharray: "3 3" }}
           content={<CustomTooltip metric={data.metric} />}
         />
         <Legend
@@ -883,7 +882,7 @@ function StackedLineInner({ data, viz, height }: { data: AnalyzeData; viz: VizSp
             type="monotone"
             dataKey={s}
             hide={hidden.has(s)}
-            stroke={SERIES_COLORS[i % SERIES_COLORS.length]}
+            stroke={chartSeries(i)}
             strokeWidth={2}
             dot={{ r: 2 }}
           />
@@ -915,8 +914,8 @@ function AreaView({
       <AreaChart data={chartData} margin={{ top: 24, right: 12, left: 0, bottom: 8 }}>
         <defs>
           <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={SERIES_COLORS[0]} stopOpacity={0.4} />
-            <stop offset="100%" stopColor={SERIES_COLORS[0]} stopOpacity={0} />
+            <stop offset="0%" stopColor={chartAccent} stopOpacity={0.4} />
+            <stop offset="100%" stopColor={chartAccent} stopOpacity={0} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
@@ -930,7 +929,7 @@ function AreaView({
         />
         <YAxis tick={AXIS_TICK} tickFormatter={(v) => formatCompact(v)} />
         <Tooltip
-          cursor={{ stroke: SERIES_COLORS[0], strokeWidth: 1, strokeDasharray: "3 3" }}
+          cursor={{ stroke: chartAccent, strokeWidth: 1, strokeDasharray: "3 3" }}
           content={<CustomTooltip metric={data.metric} />}
         />
         <Legend
@@ -943,97 +942,12 @@ function AreaView({
           type="monotone"
           dataKey="value"
           name={data.metric.name}
-          stroke={SERIES_COLORS[0]}
+          stroke={chartAccent}
           strokeWidth={2.5}
           fill="url(#areaGradient)"
         />
       </AreaChart>
     </ResponsiveContainer>
-  );
-}
-
-// ── Donut ──────────────────────────────────────────────────────────
-
-function DonutView({
-  data,
-  viz,
-  tall,
-}: {
-  data: AnalyzeData;
-  viz: VizSpec;
-  tall?: boolean;
-}) {
-  const chartData = data.rows.map((r, i) => ({
-    label: safeLabel(r[viz.category_field ?? ""]),
-    value: toNumber(r[viz.value_field]),
-    color: SERIES_COLORS[i % SERIES_COLORS.length],
-  }));
-  const total = chartData.reduce((s, x) => s + x.value, 0);
-  const size = tall ? 300 : 200;
-  return (
-    <div className="flex flex-col items-stretch gap-4 sm:flex-row">
-      <div
-        className="relative shrink-0"
-        style={{ width: size, height: size + 40 }}
-      >
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Legend
-              verticalAlign="top"
-              align="left"
-              iconType="rect"
-              wrapperStyle={TOP_LEGEND_STYLE}
-            />
-            <Pie
-              data={chartData}
-              dataKey="value"
-              nameKey="label"
-              cx="50%"
-              cy="55%"
-              innerRadius={size * 0.3}
-              outerRadius={size * 0.45}
-              strokeWidth={2}
-            >
-              {chartData.map((slice, i) => (
-                <Cell key={i} fill={slice.color} />
-              ))}
-            </Pie>
-            <Tooltip content={<CustomTooltip metric={data.metric} />} />
-          </PieChart>
-        </ResponsiveContainer>
-        <div
-          className="pointer-events-none absolute inset-x-0 flex flex-col items-center justify-center text-center"
-          style={{ top: 40, bottom: 0 }}
-        >
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Total
-          </div>
-          <div className="text-lg font-bold text-foreground">
-            {formatValue(total, data.metric.format, data.metric.unit)}
-          </div>
-        </div>
-      </div>
-      <ul className="flex-1 space-y-2 text-sm">
-        {chartData.map((slice) => {
-          const pct = total > 0 ? (slice.value / total) * 100 : 0;
-          return (
-            <li key={slice.label} className="flex items-center gap-2">
-              <span
-                className="h-3 w-3 shrink-0 rounded-sm"
-                style={{ background: slice.color }}
-              />
-              <span className="flex-1 truncate">{slice.label}</span>
-              <span className="text-xs font-semibold text-muted-foreground tabular-nums">
-                {pct.toFixed(1)}%
-              </span>
-              <span className="tabular-nums text-foreground">
-                {formatValue(slice.value, data.metric.format, data.metric.unit)}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }
 
@@ -1077,7 +991,7 @@ function GroupedBarView({
         />
         <YAxis tick={AXIS_TICK} tickFormatter={(v) => formatCompact(v)} />
         <Tooltip
-          cursor={{ fill: "rgba(79,70,229,0.06)" }}
+          cursor={{ fill: "rgba(100,116,139,0.10)" }}
           content={<CustomTooltip metric={data.metric} />}
         />
         <Legend
@@ -1098,7 +1012,7 @@ function GroupedBarView({
             key={s}
             dataKey={s}
             hide={hidden.has(s)}
-            fill={SERIES_COLORS[i % SERIES_COLORS.length]}
+            fill={chartSeries(i)}
             radius={4}
             barSize={28}
           />

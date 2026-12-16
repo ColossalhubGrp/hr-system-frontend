@@ -27,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { chartAccent, chartSeries } from "@/lib/charts/palette";
 import type { MultiPayload, MultiSlice } from "./types";
 
 /**
@@ -44,7 +45,10 @@ import type { MultiPayload, MultiSlice } from "./types";
  * the planner enforces `dimensions` equality).
  */
 
-const SERIES_COLORS = ["#4f46e5", "#f59e0b"];
+// Metric A = the navy accent (bars, left axis); metric B = the second
+// categorical hue (line, right axis). From the shared palette so the two
+// surfaces that render combo charts stay in step. See lib/charts/palette.ts.
+const SERIES_COLORS = [chartAccent, chartSeries(1)];
 const CHART_HEIGHT = 320;
 const CHART_HEIGHT_TALL = 560;
 const AXIS_TICK = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };

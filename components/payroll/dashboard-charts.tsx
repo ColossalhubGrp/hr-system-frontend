@@ -2,7 +2,6 @@
 
 import {
   Chart as ChartJS,
-  ArcElement,
   BarElement,
   CategoryScale,
   Filler,
@@ -12,10 +11,12 @@ import {
   Tooltip,
   Legend,
 } from "chart.js";
-import { Bar, Doughnut, Line } from "react-chartjs-2";
+import { Bar, Line } from "react-chartjs-2";
+import { CHART_HEX } from "@/lib/charts/palette";
 
+// ArcElement is intentionally not registered — donuts are retired per the
+// Storytelling-with-Data brief (part-to-whole is shown as a horizontal bar).
 ChartJS.register(
-  ArcElement,
   BarElement,
   CategoryScale,
   Filler,
@@ -25,6 +26,10 @@ ChartJS.register(
   Tooltip,
   Legend,
 );
+
+// chart.js takes literal colour strings (not CSS variables), so this pulls
+// the light-mode brand accent hex from the shared palette.
+const PAYROLL_ACCENT = CHART_HEX.light.accent;
 
 // ── Formatters ─────────────────────────────────────────────────────
 
@@ -78,7 +83,7 @@ export interface TrendPoint {
 export function TrendChart({
   points,
   height = 240,
-  color = "#059669",
+  color = PAYROLL_ACCENT,
   label,
 }: {
   points: TrendPoint[];
@@ -140,105 +145,12 @@ export function TrendChart({
   );
 }
 
-// ── Composition donut ─────────────────────────────────────────────
-
-export interface DonutSlice {
-  label: string;
-  value: number;
-  color: string;
-}
-
-export function DonutChart({
-  slices,
-  centerLabel,
-  centerValue,
-}: {
-  slices: DonutSlice[];
-  centerLabel?: string;
-  centerValue?: string;
-}) {
-  const total = slices.reduce((s, x) => s + x.value, 0);
-  const data = {
-    labels: slices.map((s) => s.label),
-    datasets: [
-      {
-        data: slices.map((s) => s.value),
-        backgroundColor: slices.map((s) => s.color),
-        borderColor: "#ffffff",
-        borderWidth: 2,
-      },
-    ],
-  };
-  return (
-    // Always stack — donut on top, legend below — so the legend has
-    // the full card width for its label / percent / value columns.
-    // The old sm:flex-row broke at ~100% zoom because the card
-    // itself isn't 640px wide even when the viewport is.
-    <div className="flex flex-col items-center gap-4">
-      <div className="relative shrink-0" style={{ width: 176, height: 176 }}>
-        <Doughnut
-          data={data}
-          options={{
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: "68%",
-            plugins: {
-              legend: { display: false },
-              tooltip: {
-                callbacks: {
-                  label: (ctx) => {
-                    const v = Number(ctx.raw ?? 0);
-                    const pct = total > 0 ? (v / total) * 100 : 0;
-                    return ` ${ctx.label}: ${usd(v)} (${pct.toFixed(1)}%)`;
-                  },
-                },
-              },
-            },
-          }}
-        />
-        {centerLabel && centerValue && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {centerLabel}
-            </div>
-            <div className="mt-0.5 text-base font-bold text-foreground">
-              {centerValue}
-            </div>
-          </div>
-        )}
-      </div>
-      <ul className="w-full space-y-2 text-sm">
-        {slices.map((s) => {
-          const pct = total > 0 ? (s.value / total) * 100 : 0;
-          return (
-            <li key={s.label} className="flex items-center gap-2 min-w-0">
-              <span
-                className="h-3 w-3 shrink-0 rounded-sm"
-                style={{ background: s.color }}
-              />
-              <span className="flex-1 min-w-0 truncate text-foreground/80">
-                {s.label}
-              </span>
-              <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
-                {pct.toFixed(1)}%
-              </span>
-              <span className="shrink-0 tabular-nums font-semibold text-foreground text-right">
-                {num(s.value)}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 // ── Horizontal bars ───────────────────────────────────────────────
 
 export function BarsCard({
   title,
   rows,
-  color = "#4f46e5",
+  color = PAYROLL_ACCENT,
   emptyLabel = "No data yet.",
   height = 260,
 }: {

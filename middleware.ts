@@ -47,6 +47,11 @@ const PUBLIC_PATHS = [
   // allow_guest=True method, so both must bypass the login gate.
   "/verify-receipt",
   "/api/verify-receipt",
+  // WhatsApp "open in app" deep-link landing — it carries a one-time token,
+  // redeems it against the Frappe backend (an allow_guest method that logs the
+  // user in), sets the session cookies and redirects into the app. It must run
+  // without an existing session, so it bypasses the login gate.
+  "/wa",
   // Uptime probe — must answer without a session.
   "/api/health",
 ];
